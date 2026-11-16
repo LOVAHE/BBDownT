@@ -80,7 +80,9 @@ public static partial class Parser
             if (Config.TOKEN != "") apiBuilder.Append($"access_key={Config.TOKEN}&");
             apiBuilder.Append($"appkey={AppKeys.TvAndroid.Key}&build=106500&cid={cid}&device=android");
             if (bangumi) apiBuilder.Append($"&ep_id={epId}&expire=0");
-            apiBuilder.Append($"&fnval=4048&fnver=0&fourk=1&mid=0&mobi_app=android_tv_yst");
+            apiBuilder.Append("&fnval=4048&fnver=0&fourk=1");
+            if (!bangumi) apiBuilder.Append("&is_proj=1");
+            apiBuilder.Append("&mid=0&mobi_app=android_tv_yst");
             apiBuilder.Append($"&object_id={aid}&platform=android&playurl_type=1&qn={qn}&ts={AppKeys.UnixSeconds()}");
             api = $"{prefix}{apiBuilder}&sign={AppKeys.TvAndroid.Sign(apiBuilder.ToString())}";
         }

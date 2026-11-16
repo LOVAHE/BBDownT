@@ -57,5 +57,18 @@ public class PlayRequestTests : IDisposable
         Assert.Equal("/pgc/player/api/playurltv", request!.AbsolutePath);
         Assert.Contains("sign=", request.Query);
         Assert.Contains("ep_id=3", request.Query);
+        Assert.DoesNotContain("is_proj", request.Query);
+    }
+
+    [Fact]
+    public async Task VideoTv_RequestsProjectionStreams()
+    {
+        Uri? request = null;
+        await Parser.GetPlayJsonAsync("", "BV", "1", "2", "", true, false, false,
+            fetchWeb: url => { request = new Uri(url); return Task.FromResult("{}"); });
+
+        Assert.Equal("/x/tv/playurl", request!.AbsolutePath);
+        Assert.Contains("&fourk=1&is_proj=1&mid=0&", request.Query);
+        Assert.Contains("sign=", request.Query);
     }
 }
