@@ -1,4 +1,5 @@
 using System.CommandLine;
+using System.CommandLine.Help;
 
 namespace BBDownT.Tests;
 
@@ -92,7 +93,8 @@ public class CommandLineInvokerTests
     public void EveryRegisteredOption_HasABindingCase()
     {
         var registered = CommandLineInvoker.GetRootCommand(_ => Task.CompletedTask).Options
-            .Select(option => "--" + option.Name)
+            .Where(option => option is not HelpOption and not VersionOption)
+            .Select(option => option.Name)
             .Where(alias => alias != "--config-file")
             .Order();
         var covered = BoundOptions.Select(row => (string)row[0]).Order();

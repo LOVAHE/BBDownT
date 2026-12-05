@@ -79,8 +79,8 @@ public class SensitiveLoggingTests
     public void EveryCredentialOptionAlias_IsRedactedByBothSanitizers()
     {
         var aliases = CommandLineInvoker.GetRootCommand(_ => Task.CompletedTask).Options
-            .Where(option => option.Name is "cookie" or "access-token")
-            .SelectMany(option => option.Aliases)
+            .Where(option => option.Name is "--cookie" or "--access-token")
+            .SelectMany(CommandLineOptionOrder.AllAliases)
             .Append("--api-token")
             .ToArray();
 

@@ -223,6 +223,41 @@ public class CommandLineEntryTests
         Assert.Equal(0, result.DownloadCalls);
     }
 
+    [Theory]
+    [InlineData("login")]
+    [InlineData("logintv")]
+    public async Task LoginHelp_ShowsHelpWithoutStartingLogin(string command)
+    {
+        var result = await Invoke([command, "--help"]);
+
+        Assert.Equal(0, result.ExitCode);
+        Assert.Contains("--help", result.Output);
+        Assert.Equal(0, result.LoginCalls);
+    }
+
+    public static TheoryData<string[]> UnknownArgumentsWithHelp => new()
+    {
+        new[] { "login", "--help", "extra" },
+        new[] { "logintv", "-h", "bogus" },
+        new[] { "login", "--nope", "--help" },
+        new[] { "fixture", "--help", "--nope" },
+        new[] { "fixture", "-e", "hevc", "--nope", "-?" },
+        new[] { "loginintl", "--help", "--nope" },
+        new[] { "serve", "--help", "--nope" }
+    };
+
+    [Theory]
+    [MemberData(nameof(UnknownArgumentsWithHelp))]
+    public async Task UnknownArguments_AreRejectedEvenWithHelp(string[] args)
+    {
+        var result = await Invoke(args);
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("Unrecognized command or argument", result.Error);
+        Assert.Equal(0, result.LoginCalls);
+        Assert.Equal(0, result.DownloadCalls);
+    }
+
     private static async Task<InvocationResult> Invoke(
         string[] args,
         string? config = null,
@@ -237,6 +272,7 @@ public class CommandLineEntryTests
         var migrations = 0;
         var updates = 0;
         var downloads = 0;
+        var logins = 0;
         MyOption? bound = null;
         try
         {
@@ -258,8 +294,11 @@ public class CommandLineEntryTests
             {
                 updates++;
                 return Task.FromResult(updateExitCode);
-            });
-            return new InvocationResult(code, output.ToString(), error.ToString(), migrations, updates, downloads, bound);
+            },
+            _ => { logins++; return Task.FromResult(0); },
+            () => { logins++; return Task.FromResult(0); },
+            () => { logins++; return Task.FromResult(0); });
+            return new InvocationResult(code, output.ToString(), error.ToString(), migrations, updates, downloads, bound, logins);
         }
         finally
         {
@@ -270,5 +309,5 @@ public class CommandLineEntryTests
     }
 
     private sealed record InvocationResult(
-        int ExitCode, string Output, string Error, int MigrationCalls, int UpdateCalls, int DownloadCalls, MyOption? Option);
+        int ExitCode, string Output, string Error, int MigrationCalls, int UpdateCalls, int DownloadCalls, MyOption? Option, int LoginCalls);
 }

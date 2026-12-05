@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.CommandLine.Parsing;
 using System.CommandLine;
+using System.CommandLine.Help;
 using System.IO;
 using System.Linq;
 using System.Globalization;
@@ -80,7 +81,7 @@ internal static class BBDownTConfigParser
                     configArgsArray);
                 foreach (var o in orderedOptionResults)
                 {
-                    if (commandLine.FindResultFor(o.Option) is not { IsImplicit: false })
+                    if (commandLine.GetResult(o.Option) is not { Implicit: false })
                     {
                         newArgsList.AddRange(CommandLineOptionOrder.Arguments(o));
                     }
@@ -106,9 +107,10 @@ internal static class BBDownTConfigParser
         var optionsByAlias = new Dictionary<string, Option>(StringComparer.Ordinal);
         foreach (var option in commands.Where(command => command.Name == commandName).SelectMany(command => command.Options)
             .Concat(rootCommand.Options)
-            .Concat(commands.SelectMany(command => command.Options)))
+            .Concat(commands.SelectMany(command => command.Options))
+            .Where(option => option is not HelpOption and not VersionOption))
         {
-            foreach (var alias in option.Aliases) optionsByAlias.TryAdd(alias, option);
+            foreach (var alias in CommandLineOptionOrder.AllAliases(option)) optionsByAlias.TryAdd(alias, option);
         }
         return optionsByAlias;
     }

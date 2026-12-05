@@ -193,11 +193,11 @@ public class ConfigParserTests
     private static RootCommand CreateRootCommand(Func<MyOption, Task>? action = null)
     {
         var rootCommand = CommandLineInvoker.GetRootCommand(action ?? (_ => Task.CompletedTask));
-        rootCommand.AddGlobalOption(new Option<string>(["--api-token"]));
-        rootCommand.AddCommand(new Command("serve")
+        rootCommand.Options.Add(new Option<string>("--api-token") { Recursive = true });
+        rootCommand.Subcommands.Add(new Command("serve")
         {
-            new Option<string>(["--listen", "-l"]),
-            new Option<int>(["--server-max-queue"])
+            new Option<string>("--listen", "-l"),
+            new Option<int>("--server-max-queue")
         });
         rootCommand.TreatUnmatchedTokensAsErrors = true;
         return rootCommand;

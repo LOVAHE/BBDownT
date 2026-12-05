@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.CommandLine;
 using System.CommandLine.Parsing;
 using System.Linq;
 
@@ -14,16 +15,20 @@ internal static class CommandLineOptionOrder
         IEnumerable<OptionResult> optionResults,
         IReadOnlyList<string> arguments)
     {
-        return optionResults.OrderBy(result => FindFirst(arguments, result.Option.Aliases));
+        return optionResults
+            .Where(result => !result.Implicit)
+            .OrderBy(result => FindFirst(arguments, AllAliases(result.Option)));
     }
 
     internal static string[] Arguments(OptionResult result)
     {
-        var name = "--" + result.Option.Name;
+        var name = result.Option.Name;
         return result.Tokens is [{ Value.Length: > 0 } single]
             ? [$"{name}={single.Value}"]
             : [name, .. result.Tokens.Select(token => token.Value)];
     }
+
+    internal static IEnumerable<string> AllAliases(Option option) => option.Aliases.Prepend(option.Name);
 
     internal static bool EncodingPrecedesQuality(IEnumerable<string> arguments)
     {

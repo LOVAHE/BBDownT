@@ -16,8 +16,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using BBDownT.Core;
 using BBDownT.Core.Util;
-using System.CommandLine.Builder;
-using System.CommandLine.Invocation;
+using System.CommandLine.Help;
 using BBDownT.Core.Entity;
 using System.Globalization;
 using AudioMaterial = BBDownT.Core.Entity.Entity.AudioMaterial;
@@ -87,137 +86,158 @@ partial class Program
         Func<Task<int>>? loginTv = null)
     {
         var rootCommand = CommandLineInvoker.GetRootCommand(runApp);
-        var updateOption = new Option<bool>("--update", "将独立可执行程序更新到最新版本（测试版可更新到同版本号的后续测试版）；需单独使用")
+        var updateOption = new Option<bool>("--update")
         {
+            Description = "将独立可执行程序更新到最新版本（测试版可更新到同版本号的后续测试版）；需单独使用",
             Arity = ArgumentArity.Zero
         };
         const string updateUsageError = "--update需要单独使用，不能与视频地址或其他参数一起传入";
-        updateOption.AddValidator(result =>
+        updateOption.Validators.Add(result =>
         {
-            if (!result.IsImplicit) result.ErrorMessage = updateUsageError;
+            if (!result.Implicit) result.AddError(updateUsageError);
         });
-        rootCommand.AddOption(updateOption);
-        var migrateOption = new Option<bool>("--migrate", "手动迁移程序目录中的旧版BBDown配置、登录文件和下载记录")
+        rootCommand.Options.Add(updateOption);
+        var migrateOption = new Option<bool>("--migrate")
         {
+            Description = "手动迁移程序目录中的旧版BBDown配置、登录文件和下载记录",
             Arity = ArgumentArity.Zero
         };
         const string migrationUsageError = "--migrate需要单独使用，不能与视频地址或其他参数一起传入";
-        migrateOption.AddValidator(result =>
+        migrateOption.Validators.Add(result =>
         {
-            if (!result.IsImplicit) result.ErrorMessage = migrationUsageError;
+            if (!result.Implicit) result.AddError(migrationUsageError);
         });
-        rootCommand.AddOption(migrateOption);
+        rootCommand.Options.Add(migrateOption);
         Command loginCommand = new(
             "login",
             "通过APP扫描二维码以登录您的WEB账号");
-        rootCommand.AddCommand(loginCommand);
+        rootCommand.Subcommands.Add(loginCommand);
         Command loginTVCommand = new(
             "logintv",
             "通过APP扫描二维码以登录您的TV账号");
-        rootCommand.AddCommand(loginTVCommand);
+        rootCommand.Subcommands.Add(loginTVCommand);
         var loginIntlCommand = new Command("loginintl", "登录国际站 BiliBili（Bstation），默认使用国际版 App 扫码");
-        var importIntlCookie = new Option<bool>(["--cookie", "--import-cookie"], "手动输入并保存国际站 Cookie（输入不回显）")
+        var importIntlCookie = new Option<bool>("--cookie", "--import-cookie")
         {
+            Description = "手动输入并保存国际站 Cookie（输入不回显）",
             Arity = ArgumentArity.Zero
         };
-        loginIntlCommand.AddOption(importIntlCookie);
-        loginIntlCommand.SetHandler(async context =>
+        loginIntlCommand.Options.Add(importIntlCookie);
+        loginIntlCommand.SetAction(parseResult =>
+            (loginIntl ?? BBDownTIntlLoginUtil.RunAsync)(parseResult.GetValue(importIntlCookie)));
+        rootCommand.Subcommands.Add(loginIntlCommand);
+        var serverUrlOpt = new Option<string>("--listen", "-l")
         {
-            context.ExitCode = await (loginIntl ?? BBDownTIntlLoginUtil.RunAsync)(context.ParseResult.GetValueForOption(importIntlCookie));
-        });
-        rootCommand.AddCommand(loginIntlCommand);
-        var serverUrlOpt = new Option<string>(
-            ["--listen", "-l"],
-            description: "服务器监听url");
-        var serverTokenOpt = new Option<string>(
-            ["--api-token"],
-            description: "服务器API鉴权Token，监听非本机地址且未配置时会自动生成");
-        var serverAllowAria2cArgsOpt = new Option<bool>(
-            ["--server-allow-aria2c-args"],
-            description: "允许服务器任务传入aria2c附加参数");
-        var serverAllowCustomOutputOpt = new Option<bool>(
-            ["--server-allow-custom-output"],
-            description: "允许服务器任务自定义工作目录和绝对/上级输出路径");
-        var serverAllowCustomNetworkHostsOpt = new Option<bool>(
-            ["--server-allow-custom-network-hosts"],
-            description: "允许服务器任务自定义解析和下载相关Host");
-        var serverAllowPrivateCallbacksOpt = new Option<bool>(
-            ["--server-allow-private-callbacks"],
-            description: "允许服务器任务回调内网或本机地址");
-        var serverDownloadRootOpt = new Option<string>(
-            ["--server-download-root"],
-            description: "服务器下载根目录，默认使用当前工作目录");
-        var serverMaxQueueOpt = new Option<int>(
-            ["--server-max-queue"],
-            description: "服务器任务队列最大长度，默认100");
-        var serverMaxFinishedOpt = new Option<int>(
-            ["--server-max-finished"],
-            description: "服务器最多保留的已完成任务数，默认1000");
-        var serverFinishedRetentionHoursOpt = new Option<int>(
-            ["--server-finished-retention-hours"],
-            description: "服务器已完成任务保留小时数，默认24");
-        var allowInsecureTlsOpt = new Option<bool>(
-            ["--allow-insecure-tls"],
-            description: "允许忽略TLS证书错误");
-        var cookieAllowedDomainsOpt = new Option<string>(
-            ["--cookie-allowed-domains"],
-            description: "允许携带Cookie的域名列表，用逗号分隔");
-        var maxGrpcMessageMbOpt = new Option<int>(
-            ["--max-grpc-message-mb"],
-            description: "gRPC响应最大解压大小(MiB)，默认64");
-        rootCommand.AddGlobalOption(serverTokenOpt);
+            Description = "服务器监听url"
+        };
+        var serverTokenOpt = new Option<string>("--api-token")
+        {
+            Description = "服务器API鉴权Token，监听非本机地址且未配置时会自动生成"
+        };
+        var serverAllowAria2cArgsOpt = new Option<bool>("--server-allow-aria2c-args")
+        {
+            Description = "允许服务器任务传入aria2c附加参数"
+        };
+        var serverAllowCustomOutputOpt = new Option<bool>("--server-allow-custom-output")
+        {
+            Description = "允许服务器任务自定义工作目录和绝对/上级输出路径"
+        };
+        var serverAllowCustomNetworkHostsOpt = new Option<bool>("--server-allow-custom-network-hosts")
+        {
+            Description = "允许服务器任务自定义解析和下载相关Host"
+        };
+        var serverAllowPrivateCallbacksOpt = new Option<bool>("--server-allow-private-callbacks")
+        {
+            Description = "允许服务器任务回调内网或本机地址"
+        };
+        var serverDownloadRootOpt = new Option<string>("--server-download-root")
+        {
+            Description = "服务器下载根目录，默认使用当前工作目录"
+        };
+        var serverMaxQueueOpt = new Option<int>("--server-max-queue")
+        {
+            Description = "服务器任务队列最大长度，默认100"
+        };
+        var serverMaxFinishedOpt = new Option<int>("--server-max-finished")
+        {
+            Description = "服务器最多保留的已完成任务数，默认1000"
+        };
+        var serverFinishedRetentionHoursOpt = new Option<int>("--server-finished-retention-hours")
+        {
+            Description = "服务器已完成任务保留小时数，默认24"
+        };
+        var allowInsecureTlsOpt = new Option<bool>("--allow-insecure-tls")
+        {
+            Description = "允许忽略TLS证书错误"
+        };
+        var cookieAllowedDomainsOpt = new Option<string>("--cookie-allowed-domains")
+        {
+            Description = "允许携带Cookie的域名列表，用逗号分隔"
+        };
+        var maxGrpcMessageMbOpt = new Option<int>("--max-grpc-message-mb")
+        {
+            Description = "gRPC响应最大解压大小(MiB)，默认64"
+        };
+        serverTokenOpt.Recursive = true;
+        rootCommand.Options.Add(serverTokenOpt);
         Command runAsServerCommand = new(
                 "serve",
                 "以服务器模式运行")
             { serverUrlOpt, serverAllowAria2cArgsOpt, serverAllowCustomOutputOpt, serverAllowCustomNetworkHostsOpt, serverAllowPrivateCallbacksOpt, serverDownloadRootOpt, serverMaxQueueOpt, serverMaxFinishedOpt, serverFinishedRetentionHoursOpt, allowInsecureTlsOpt, cookieAllowedDomainsOpt, maxGrpcMessageMbOpt };
-        runAsServerCommand.SetHandler(context => StartServer(
-            context.ParseResult.GetValueForOption(serverUrlOpt),
-            context.ParseResult.GetValueForOption(serverTokenOpt),
-            context.ParseResult.GetValueForOption(serverAllowAria2cArgsOpt),
-            context.ParseResult.GetValueForOption(serverAllowCustomOutputOpt),
-            context.ParseResult.GetValueForOption(serverAllowCustomNetworkHostsOpt),
-            context.ParseResult.GetValueForOption(serverAllowPrivateCallbacksOpt),
-            context.ParseResult.GetValueForOption(serverDownloadRootOpt),
-            context.ParseResult.GetValueForOption(serverMaxQueueOpt),
-            context.ParseResult.GetValueForOption(serverMaxFinishedOpt),
-            context.ParseResult.GetValueForOption(serverFinishedRetentionHoursOpt),
-            context.ParseResult.GetValueForOption(allowInsecureTlsOpt),
-            context.ParseResult.GetValueForOption(cookieAllowedDomainsOpt),
-            context.ParseResult.GetValueForOption(maxGrpcMessageMbOpt),
-            context.ParseResult.GetValueForOption(CommandLineInvoker.Debug)));
-        rootCommand.AddCommand(runAsServerCommand);
+        runAsServerCommand.SetAction(parseResult => StartServer(
+            parseResult.GetValue(serverUrlOpt),
+            parseResult.GetValue(serverTokenOpt),
+            parseResult.GetValue(serverAllowAria2cArgsOpt),
+            parseResult.GetValue(serverAllowCustomOutputOpt),
+            parseResult.GetValue(serverAllowCustomNetworkHostsOpt),
+            parseResult.GetValue(serverAllowPrivateCallbacksOpt),
+            parseResult.GetValue(serverDownloadRootOpt),
+            parseResult.GetValue(serverMaxQueueOpt),
+            parseResult.GetValue(serverMaxFinishedOpt),
+            parseResult.GetValue(serverFinishedRetentionHoursOpt),
+            parseResult.GetValue(allowInsecureTlsOpt),
+            parseResult.GetValue(cookieAllowedDomainsOpt),
+            parseResult.GetValue(maxGrpcMessageMbOpt),
+            parseResult.GetValue(CommandLineInvoker.Debug)));
+        rootCommand.Subcommands.Add(runAsServerCommand);
         rootCommand.Description = "BBDownT是一个免费且便捷高效的哔哩哔哩下载/解析软件.";
         rootCommand.TreatUnmatchedTokensAsErrors = true;
+        rootCommand.Directives.Add(new DiagramDirective());
+        rootCommand.Directives.Add(new EnvironmentVariablesDirective());
 
         //WEB登录
-        loginCommand.SetHandler(async context =>
-        {
-            context.ExitCode = await (login ?? BBDownTLoginUtil.LoginWEB)();
-        });
+        loginCommand.SetAction(_ => (login ?? BBDownTLoginUtil.LoginWEB)());
 
         //TV登录
-        loginTVCommand.SetHandler(async context =>
-        {
-            context.ExitCode = await (loginTv ?? BBDownTLoginUtil.LoginTV)();
-        });
+        loginTVCommand.SetAction(_ => (loginTv ?? BBDownTLoginUtil.LoginTV)());
 
-        var parser = new CommandLineBuilder(rootCommand)
-            .UseDefaults()
-            .EnablePosixBundling(false)
-            .UseExceptionHandler((ex, context) =>
+        var parserConfiguration = new ParserConfiguration { EnablePosixBundling = false };
+        var invocationConfiguration = new InvocationConfiguration
+        {
+            EnableDefaultExceptionHandler = false,
+            ProcessTerminationTimeout = null
+        };
+        async Task<int> InvokeAsync(string[] arguments)
+        {
+            try
+            {
+                return await rootCommand.Parse(arguments, parserConfiguration).InvokeAsync(invocationConfiguration);
+            }
+            catch (Exception ex)
             {
                 LogError(Config.DEBUG_LOG ? RedactSensitiveText(ex.ToString()) : ErrorText.Describe(ex));
                 try { Console.CursorVisible = true; } catch { }
                 Thread.Sleep(3000);
                 Environment.Exit(1);
-            }, 1)
-            .Build();
+                return 1;
+            }
+        }
 
         // Let the built-in version middleware run before required-URL checks.
         // A standalone version query must not migrate or load user files.
         if (args.Length == 1 && args[0] == "--version")
         {
-            return await parser.InvokeAsync(args);
+            return await InvokeAsync(args);
         }
 
         if (args.Any(arg => arg == "-update"))
@@ -244,13 +264,13 @@ partial class Program
         var newArgsList = new List<string>();
         var commandLineResult = rootCommand.Parse(args);
 
-        if (commandLineResult.FindResultFor(updateOption) is { IsImplicit: false })
+        if (commandLineResult.GetResult(updateOption) is { Implicit: false })
         {
             Console.Error.WriteLine(updateUsageError);
             return 1;
         }
 
-        if (commandLineResult.FindResultFor(migrateOption) is { IsImplicit: false })
+        if (commandLineResult.GetResult(migrateOption) is { Implicit: false })
         {
             Console.Error.WriteLine(migrationUsageError);
             return 1;
@@ -266,23 +286,32 @@ partial class Program
             return 1;
         }
 
-        Config.DEBUG_LOG = commandLineResult.GetValueForOption(CommandLineInvoker.Debug);
+        if (commandLineResult.UnmatchedTokens.Count > 0)
+        {
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.Error.WriteLine(RedactSensitiveText(CommandLineLogSanitizer.SanitizeText($"Unrecognized command or argument '{commandLineResult.UnmatchedTokens[0]}'.")));
+            Console.ResetColor();
+            Console.Error.WriteLine($"请使用 BBDownT --help 查看帮助");
+            return 1;
+        }
+
+        Config.DEBUG_LOG = commandLineResult.GetValue(CommandLineInvoker.Debug);
 
         if (commandLineResult.CommandResult.Command.Name == "loginintl")
         {
             if (!args.Any(argument => argument is "--help" or "-h" or "-?"))
-                return await parser.InvokeAsync(args);
+                return await InvokeAsync(args);
             var parentSymbols = rootCommand.Arguments.Cast<Symbol>().Concat(rootCommand.Options)
-                .Where(symbol => symbol.Name is not "help" and not "debug")
-                .Select(symbol => (Symbol: symbol, WasHidden: symbol.IsHidden)).ToArray();
+                .Where(symbol => symbol is not HelpOption && symbol != CommandLineInvoker.Debug)
+                .Select(symbol => (Symbol: symbol, WasHidden: symbol.Hidden)).ToArray();
             try
             {
-                foreach (var state in parentSymbols) state.Symbol.IsHidden = true;
-                return await parser.InvokeAsync(args);
+                foreach (var state in parentSymbols) state.Symbol.Hidden = true;
+                return await InvokeAsync(args);
             }
             finally
             {
-                foreach (var state in parentSymbols) state.Symbol.IsHidden = state.WasHidden;
+                foreach (var state in parentSymbols) state.Symbol.Hidden = state.WasHidden;
             }
         }
 
@@ -296,13 +325,14 @@ partial class Program
                 {
                     return 1;
                 }
-                return await parser.InvokeAsync(newArgsList.ToArray());
+                return await InvokeAsync(newArgsList.ToArray());
             }
             newArgsList.Add(commandLineResult.CommandResult.Command.Name);
-            return await parser.InvokeAsync(newArgsList.ToArray());
+            if (commandLineResult.Action is HelpAction) newArgsList.Add("--help");
+            return await InvokeAsync(newArgsList.ToArray());
         }
 
-        foreach (var a in commandLineResult.CommandResult.Children.OfType<ArgumentResult>())
+        foreach (var a in commandLineResult.CommandResult.Children.OfType<ArgumentResult>().Where(result => result.Tokens.Count > 0))
         {
             newArgsList.Add(a.Tokens[0].Value);
         }
@@ -328,7 +358,7 @@ partial class Program
             return 1;
         }
 
-        return await parser.InvokeAsync(newArgsList.ToArray());
+        return await InvokeAsync(newArgsList.ToArray());
     }
 
     private static Task RunApp(MyOption myOption)
