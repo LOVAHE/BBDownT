@@ -7,6 +7,9 @@ public class CommandLineInvokerTests
 {
     public static TheoryData<string, string?, string, object> BoundOptions => new()
     {
+        { "--sponsor-server", "https://segments.example", nameof(MyOption.SponsorServer), "https://segments.example" },
+        { "--sponsor-action", "cut", nameof(MyOption.SponsorAction), "cut" },
+        { "--sponsor-categories", "sponsor,outro", nameof(MyOption.SponsorCategories), "sponsor,outro" },
         { "--use-tv-api", null, nameof(MyOption.UseTvApi), true },
         { "--use-app-api", null, nameof(MyOption.UseAppApi), true },
         { "--use-intl-api", null, nameof(MyOption.UseIntlApi), true },

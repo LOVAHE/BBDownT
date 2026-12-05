@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using static BBDownT.Core.Entity.Entity;
 
 namespace BBDownT;
 
@@ -26,6 +27,8 @@ public sealed class DownloadTask
     public string Aid { get; private set; }
     public string Url { get; }
     public long TaskCreateTime { get; }
+    internal Action<Page>? PageStarted { get; set; }
+    internal Action<Page, DownloadPageOutcome, Exception?>? PageFinished { get; set; }
 
     internal static double CalculateDownloadSpeed(double totalDownloadedBytes, long startedAt, long finishedAt)
     {

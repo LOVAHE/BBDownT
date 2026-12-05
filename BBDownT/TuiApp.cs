@@ -1,0 +1,1345 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using BBDownT.Core;
+using BBDownT.Core.Entity;
+using BBDownT.Core.Util;
+using Spectre.Console;
+using static BBDownT.Core.Entity.Entity;
+
+namespace BBDownT;
+
+internal static class TuiApp
+{
+    private const string Accent = "#fb7299";
+    private const string Dim = "#8a8a8a";
+    private const string Placeholder = "粘贴链接或 BV 号";
+    private const string Frame = "#5a5a5a";
+    private static TextWriter terminal = Console.Out;
+
+    internal static bool CanRun(string[] args) =>
+        args.Length == 0 && !Console.IsInputRedirected && !Console.IsOutputRedirected;
+
+    internal static async Task<int> RunAsync()
+    {
+        _ = AnsiConsole.Console.Profile;
+        terminal = Console.Out;
+        terminal.Write("\u001b[?2026h\u001b[2J\u001b[H\u001b[?2026l");
+        terminal.WriteLine();
+        PrintHeader();
+        while (true)
+        {
+            var input = ReadInput();
+            if (input is null) break;
+            input = input.Trim();
+            if (input.Length == 0) continue;
+            if (input.StartsWith('/'))
+            {
+                if (await RunCommandAsync(input)) break;
+                continue;
+            }
+            await DownloadAsync(input);
+        }
+        Show(true);
+        return 0;
+    }
+
+    private static void PrintHeader()
+    {
+        var web = File.Exists(Path.Combine(Program.APP_DIR, "BBDownT.data"));
+        var tv = File.Exists(Path.Combine(Program.APP_DIR, "BBDownTTV.data"));
+        var login = web && tv ? "已登录 网页 · TV" : web ? "已登录" : tv ? "已登录 TV" : "未登录，输入 /login 登录";
+        var folder = FitTail(HomePath(Directory.GetCurrentDirectory()), Math.Max(10, WindowWidth() - Width(login) - 18));
+        AnsiConsole.MarkupLine($"  [bold]BBDownT[/]  [{Dim}]{Esc(login)} · {Esc(folder)}[/]");
+        terminal.WriteLine();
+    }
+
+    private static async Task<bool> RunCommandAsync(string command)
+    {
+        switch (command.ToLowerInvariant())
+        {
+            case "/quit" or "/exit" or "/q":
+                return true;
+            case "/settings" or "/setting" or "/config":
+                RunSettings();
+                return false;
+            case "/login":
+                await BBDownTLoginUtil.LoginWEB();
+                return false;
+            case "/logintv":
+                await BBDownTLoginUtil.LoginTV();
+                return false;
+            default:
+                return false;
+        }
+    }
+
+    private static async Task DownloadAsync(string url)
+    {
+        var option = await Quietly(() => BuildOptionAsync(url));
+        if (option is null)
+        {
+            Fail(url, "无法读取配置文件，请先用命令行检查配置");
+            return;
+        }
+
+        PreparedVideoDownload prepared;
+        try
+        {
+            prepared = await Spin("解析中", () => Quietly(() => Program.PrepareInteractiveAsync(option)));
+        }
+        catch (Exception e)
+        {
+            Fail(url, ErrorText.Describe(e));
+            return;
+        }
+
+        var info = prepared.Info;
+        if (info is SpaceVideoInfo)
+        {
+            Fail(info.Title, "UP 主空间请用命令行下载：bbdownt <链接> --download-all");
+            return;
+        }
+
+        var pages = info.PagesInfo;
+        var isList = info.IsBangumi || pages.Select(p => p.aid).Distinct().Count() > 1;
+        var unit = info.IsBangumi ? "集" : isList ? "个视频" : "P";
+        var chosenPages = pages;
+        if (pages.Count > 1)
+        {
+            var picked = PickItems(info.Title, pages, isList, unit);
+            if (picked is null) return;
+            chosenPages = picked;
+            option.SelectPage = string.Join(',', picked.Select(p => p.index));
+            option.SelectPageSpecified = true;
+        }
+
+        var first = chosenPages[0];
+        ParsedResult tracks;
+        var sponsorAction = string.IsNullOrWhiteSpace(option.SponsorAction)
+            ? SponsorAction.Ask
+            : SponsorSegments.ParseAction(option.SponsorAction) ?? SponsorAction.None;
+        var segmentLookup = sponsorAction == SponsorAction.None
+            ? Task.FromResult(new Dictionary<int, List<SkipSegment>>())
+            : FindSegmentsAsync(option, chosenPages, pages.Count == 1);
+        Dictionary<int, List<SkipSegment>> segments;
+        try
+        {
+            tracks = await Spin("读取画质", () => Quietly(() => Parser.ExtractTracksAsync(prepared.Aid, first.aid, first.cid,
+                first.epid, option.UseTvApi, option.UseIntlApi, option.UseAppApi, "", "", null, info.IntlSeasonId)));
+            segments = await segmentLookup;
+        }
+        catch (Exception e)
+        {
+            Fail(info.Title, ErrorText.Describe(e));
+            return;
+        }
+
+        var summary = "";
+        var duration = first.dur;
+        var year = first.pubTime > 0 ? DateTimeOffset.FromUnixTimeSeconds(first.pubTime).ToLocalTime().Year.ToString() : null;
+        var minutes = duration > 0 ? $"{Math.Max(1, (int)Math.Round(duration / 60.0))} 分钟" : null;
+        var meta = string.Join(" · ", new[] { first.ownerName, year, minutes }.Where(s => !string.IsNullOrEmpty(s)));
+        var encoding = Priorities(option.EncodingPriority).ToDictionary(pair => pair.Key, pair => (byte)pair.Value);
+        var audios = option.VideoOnly ? [] : tracks.AudioTracks.GroupBy(a => (a.shortCodecs, a.bandwith))
+            .Select(g => g.First()).OrderByDescending(a => a.bandwith).ToList();
+        long videoRate = 0;
+        if (tracks.VideoTracks.Count > 0 && !option.AudioOnly)
+        {
+            var videos = Program.SortTracks(tracks.VideoTracks, [], [], false, false)
+                .GroupBy(v => (v.dfn, v.codecs)).Select(g => g.First()).ToList();
+            var rows = videos.Select(v => new[]
+            {
+                v.dfn, v.codecs, $"{v.bandwith} kbps",
+                Size(v.size > 0 ? v.size : (duration > 0 ? duration : v.dur) * v.bandwith * 1024 / 8)
+            }).ToList();
+            var preferred = Program.SortTracks(videos, Priorities(option.DfnPriority), encoding, false, option.EncodingPriorityFirst).First();
+            var index = Select(info.Title, meta, rows, videos.IndexOf(preferred), audios.Count > 1 || (segments.Count > 0 && sponsorAction == SponsorAction.Ask) ? "回车下一步" : "回车下载");
+            if (index < 0) return;
+            option.DfnPriority = videos[index].dfn;
+            option.EncodingPriority = videos[index].codecs;
+            summary = $"{videos[index].dfn} {videos[index].codecs}";
+            videoRate = videos[index].bandwith;
+        }
+
+        long audioRate = 0;
+        if (audios.Count > 0)
+        {
+            var best = Program.SortTracks(audios, encoding, option.AudioAscending).First();
+            var chosen = best;
+            if (audios.Count > 1)
+            {
+                var rows = audios.Select(a => new[]
+                {
+                    AudioName(a), $"{a.bandwith} kbps",
+                    Size((duration > 0 ? duration : a.dur) * a.bandwith * 1024 / 8)
+                }).ToList();
+                var index = Select(info.Title, "选择音轨", rows, audios.IndexOf(best), segments.Count > 0 && sponsorAction == SponsorAction.Ask ? "回车下一步" : "回车下载");
+                if (index < 0) return;
+                chosen = audios[index];
+            }
+            option.PreferredAudioCodec = chosen.shortCodecs;
+            option.PreferredAudioBandwidth = chosen.bandwith;
+            audioRate = chosen.bandwith;
+            var audioText = $"{AudioName(chosen)} {chosen.bandwith}k";
+            summary = summary.Length > 0 ? $"{summary} · {audioText}" : audioText;
+        }
+        var estimate = chosenPages.Sum(p => (double)p.dur * (videoRate + audioRate) * 1024 / 8);
+
+        if (segments.Count > 0 && sponsorAction == SponsorAction.Ask)
+        {
+            var found = segments.Values.SelectMany(list => list).ToList();
+            var scope = chosenPages.Count > 1 ? $"（{segments.Count} 个{(isList ? "" : "分P")}里）" : "";
+            List<string[]> choices = [["写成章节，播放时可以跳过"], ["直接剪掉"], ["不处理"]];
+            var choice = Select(info.Title, $"空降助手{scope}找到 {SponsorSegments.Describe(found)}", choices, 0, "回车下载");
+            if (choice < 0) return;
+            sponsorAction = choice switch { 0 => SponsorAction.Chapter, 1 => SponsorAction.Cut, _ => SponsorAction.None };
+        }
+        option.SponsorAction = sponsorAction switch
+        {
+            SponsorAction.Chapter => "chapter",
+            SponsorAction.Cut => "cut",
+            _ => "none"
+        };
+        if (segments.Count > 0 && sponsorAction is SponsorAction.Chapter or SponsorAction.Cut)
+            summary += sponsorAction == SponsorAction.Chapter ? " · 片段写成章节" : " · 剪掉片段";
+
+        await RunDownloadAsync(option, prepared.Aid, info.Title, summary, chosenPages, isList, unit, estimate);
+    }
+
+    internal enum ItemStatus { Waiting, Running, Done, Exists, Failed }
+
+    internal sealed class ItemState(Page page)
+    {
+        internal Page Page { get; } = page;
+        internal ItemStatus Status { get; set; }
+        internal long Size { get; set; }
+        internal string? Error { get; set; }
+    }
+
+    private static async Task RunDownloadAsync(MyOption option, string aid, string title, string summary,
+        List<Page> pages, bool isList, string unit, double estimate)
+    {
+        var task = new DownloadTask(aid, option.Url, DateTimeOffset.Now.ToUnixTimeSeconds());
+        var states = pages.Select(page => new ItemState(page)).ToList();
+        var gate = new object();
+        var savedBefore = 0;
+        double pageStartBytes = 0;
+        task.PageStarted = page =>
+        {
+            lock (gate)
+            {
+                if (states.FirstOrDefault(s => s.Page.index == page.index) is not { } state) return;
+                state.Status = ItemStatus.Running;
+                savedBefore = task.CreateSnapshot().SavePaths.Count;
+                pageStartBytes = task.TotalDownloadedBytes;
+            }
+        };
+        task.PageFinished = (page, outcome, error) =>
+        {
+            lock (gate)
+            {
+                if (states.FirstOrDefault(s => s.Page.index == page.index) is not { } state) return;
+                state.Status = outcome switch
+                {
+                    DownloadPageOutcome.Failed => ItemStatus.Failed,
+                    DownloadPageOutcome.AlreadyExists => ItemStatus.Exists,
+                    _ => ItemStatus.Done
+                };
+                state.Error = error is null ? null : ErrorText.Describe(error);
+                state.Size = task.CreateSnapshot().SavePaths.Skip(savedBefore).Where(File.Exists).Sum(path => new FileInfo(path).Length);
+            }
+        };
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var log = new StringWriter();
+        var work = Quietly(() => Program.ExecuteWorkAsync(option, task), log);
+        Show(false);
+        var drawn = 0;
+        while (!work.IsCompleted)
+        {
+            List<string> lines;
+            lock (gate)
+            {
+                var eta = Remaining(task.Progress, task.TotalDownloadedBytes - pageStartBytes, task.DownloadSpeed);
+                lines = pages.Count == 1
+                    ? ProgressLines(title, summary, task.Progress, task.DownloadSpeed, eta)
+                    : BatchLines(title, summary, states, isList, unit, task.Progress, task.DownloadSpeed, eta,
+                        estimate, task.TotalDownloadedBytes, clock.Elapsed);
+            }
+            drawn = Redraw(drawn, lines);
+            await Task.WhenAny(work, Task.Delay(120));
+        }
+        Redraw(drawn, []);
+        Show(true);
+
+        Exception? failure = null;
+        try
+        {
+            await work;
+        }
+        catch (Exception e)
+        {
+            failure = e;
+        }
+
+        var saved = task.CreateSnapshot().SavePaths;
+        if (pages.Count == 1)
+        {
+            if (failure is not null)
+            {
+                Fail(title, ErrorText.Describe(failure));
+                return;
+            }
+            var size = saved.Where(File.Exists).Sum(path => new FileInfo(path).Length);
+            if (log.ToString().Contains("已存在, 跳过下载"))
+                AnsiConsole.MarkupLine($"  [{Dim}]○ {Esc(title)}    已存在，没有重新下载[/]");
+            else
+            {
+                var space = WindowWidth() - 4;
+                if (Width(title) + Width(summary) + Width(Size(size)) + 8 <= space)
+                    AnsiConsole.MarkupLine($"  [green]✓[/] {Esc(title)}  [{Accent}]{Esc(summary)}[/]  [{Dim}]{Size(size)}[/]");
+                else
+                {
+                    AnsiConsole.MarkupLine($"  [green]✓[/] {Esc(Fit(title, space - 2))}");
+                    AnsiConsole.MarkupLine($"    [{Accent}]{Esc(Fit(summary, space - Width(Size(size)) - 4))}[/]  [{Dim}]{Size(size)}[/]");
+                }
+            }
+            if (saved.FirstOrDefault() is { } path)
+                AnsiConsole.MarkupLine($"    [{Dim}]{Esc(DisplayPath(path))}[/]");
+            terminal.WriteLine();
+            return;
+        }
+
+        var finished = states.Count(s => s.Status is ItemStatus.Done or ItemStatus.Exists);
+        var failed = states.Where(s => s.Status == ItemStatus.Failed).ToList();
+        if (finished == 0 && failed.Count == 0 && failure is not null)
+        {
+            Fail(title, ErrorText.Describe(failure));
+            return;
+        }
+        var total = states.Sum(s => s.Size);
+        var count = isList ? $"{finished} {(unit == "集" ? "集" : "个")}" : $"{finished} P";
+        var mark = finished > 0 ? "[green]✓[/]" : "[red]✗[/]";
+        var detail = string.Join(" · ", new[] { summary, Size(total), FormatElapsed(clock.Elapsed) }
+            .Where(x => x.Length > 0));
+        var room = WindowWidth() - 4;
+        if (Width(title) + Width(count) + Width(detail) + 8 <= room)
+            AnsiConsole.MarkupLine($"  {mark} {Esc(title)}  [{Accent}]{count}[/]  [{Dim}]{Esc(detail)}[/]");
+        else
+        {
+            AnsiConsole.MarkupLine($"  {mark} {Esc(Fit(title, room - Width(count) - 4))}  [{Accent}]{count}[/]");
+            AnsiConsole.MarkupLine($"    [{Dim}]{Esc(Fit(detail, room - 2))}[/]");
+        }
+        foreach (var item in failed.Take(5))
+            AnsiConsole.MarkupLine($"  [red]✗[/] {Esc(Fit(ItemTitle(item.Page, isList), 40))}  [{Dim}]{Esc(Fit(item.Error ?? "下载失败", 40))}[/]");
+        if (failed.Count > 5) AnsiConsole.MarkupLine($"    [{Dim}]还有 {failed.Count - 5} 个失败[/]");
+        var folder = saved.Select(Path.GetDirectoryName).FirstOrDefault(d => !string.IsNullOrEmpty(d));
+        if (folder is not null) AnsiConsole.MarkupLine($"    [{Dim}]{Esc(DisplayPath(folder))}/[/]");
+        terminal.WriteLine();
+    }
+
+    internal static List<string> BatchLines(string title, string summary, List<ItemState> states, bool isList,
+        string unit, double progress, double speed, string? eta = null, double estimate = 0, double downloaded = 0,
+        TimeSpan elapsed = default)
+    {
+        var lines = Heading(title, summary);
+        lines.Add("");
+        var running = states.FirstOrDefault(s => s.Status == ItemStatus.Running);
+        void AddRunning(ItemState state)
+        {
+            lines.Add($"  [{Accent}]↓[/] {Esc(Fit(ItemLabel(state.Page, isList), TitleBudget(4)))}");
+            lines.Add($"     {Bar(progress, BarWidth(12))}  {progress * 100,3:0}%");
+            lines.Add($"     {SpeedText(progress, speed, eta)}");
+        }
+
+        if (!isList && states.Count <= 8)
+        {
+            foreach (var state in states)
+            {
+                var label = Esc(Fit(ItemLabel(state.Page, isList), TitleBudget(16)));
+                switch (state.Status)
+                {
+                    case ItemStatus.Running:
+                        AddRunning(state);
+                        break;
+                    case ItemStatus.Done:
+                        lines.Add($"  [green]✓[/] [{Dim}]{label}  {Size(state.Size)}[/]");
+                        break;
+                    case ItemStatus.Exists:
+                        lines.Add($"  [{Dim}]○ {label}  已存在[/]");
+                        break;
+                    case ItemStatus.Failed:
+                        lines.Add($"  [red]✗[/] {label}  [{Dim}]{Esc(Fit(state.Error ?? "", 30))}[/]");
+                        break;
+                    default:
+                        lines.Add($"  [{Dim}]○ {label}[/]");
+                        break;
+                }
+            }
+        }
+        else
+        {
+            var done = states.Where(s => s.Status is ItemStatus.Done or ItemStatus.Exists).ToList();
+            if (done.Count > 0)
+                lines.Add($"  [green]✓[/] [{Dim}]已完成 {done.Count} 个  {Size(done.Sum(s => s.Size))}[/]");
+            var failed = states.Where(s => s.Status == ItemStatus.Failed).ToList();
+            foreach (var state in failed.TakeLast(3))
+                lines.Add($"  [red]✗[/] {Esc(Fit(ItemTitle(state.Page, isList), TitleBudget(30)))}  [{Dim}]{Esc(Fit(state.Error ?? "", 24))}[/]");
+            if (failed.Count > 3) lines.Add($"    [{Dim}]另有 {failed.Count - 3} 个失败[/]");
+            if (running is not null) AddRunning(running);
+            var waiting = states.Count(s => s.Status == ItemStatus.Waiting);
+            if (waiting > 0) lines.Add($"  [{Dim}]○ 还有 {waiting} 个[/]");
+        }
+
+        var finished = states.Count(s => s.Status is not (ItemStatus.Waiting or ItemStatus.Running));
+        lines.Add("");
+        var total = estimate > 0 ? $" · 共约 {Size(estimate)}" : "";
+        var rate = elapsed.TotalSeconds > 5 ? downloaded / elapsed.TotalSeconds : 0;
+        var left = estimate > downloaded && rate > 0 ? $" · 预计还要 {Duration((estimate - downloaded) / rate)}" : "";
+        if (isList)
+            lines.Add($"  {Bar(states.Count == 0 ? 0 : (double)finished / states.Count, Math.Min(30, BarWidth(14)))}  [{Dim}]{Esc(Fit($"{finished} / {states.Count}{left}", Math.Max(8, WindowWidth() - 36)))}[/]");
+        else
+            lines.Add($"  [{Dim}]第[/] {Math.Min(finished + 1, states.Count)} [{Dim}]/ {states.Count} 个{total}[/]");
+        lines.Add($"  [{Dim}]Ctrl+C 停止[/]");
+        return lines;
+    }
+
+    private static List<string> ProgressLines(string title, string summary, double progress, double speed, string? eta)
+    {
+        var lines = Heading(title, summary);
+        lines.AddRange(["", $"  {Bar(progress, BarWidth(9))}  {progress * 100,3:0}%", $"  {SpeedText(progress, speed, eta)}"]);
+        return lines;
+    }
+
+    private static List<string> Hints(string text)
+    {
+        var room = Math.Max(10, WindowWidth() - 4);
+        var lines = new List<string>();
+        var current = "";
+        foreach (var part in text.Split("  ", StringSplitOptions.RemoveEmptyEntries))
+        {
+            var candidate = current.Length == 0 ? part : current + "  " + part;
+            if (Width(candidate) <= room || current.Length == 0) current = candidate;
+            else
+            {
+                lines.Add($"  [{Dim}]{Esc(current)}[/]");
+                current = part;
+            }
+        }
+        if (current.Length > 0) lines.Add($"  [{Dim}]{Esc(current)}[/]");
+        return lines;
+    }
+
+    private static int BarWidth(int reserved) => Math.Clamp(WindowWidth() - reserved, 10, 50);
+
+    private static List<string> Heading(string title, string summary)
+    {
+        var room = WindowWidth() - 4;
+        if (summary.Length == 0) return [$"  [bold]{Esc(Fit(title, room))}[/]"];
+        if (Width(title) + Width(summary) + 2 <= room)
+            return [$"  [bold]{Esc(title)}[/]  [{Accent}]{Esc(summary)}[/]"];
+        return [$"  [bold]{Esc(Fit(title, room))}[/]", $"  [{Accent}]{Esc(Fit(summary, room))}[/]"];
+    }
+
+    private static string Bar(double progress, int width)
+    {
+        var full = (int)(Math.Clamp(progress, 0, 1) * width);
+        return full >= width
+            ? $"[{Accent}]{new string('━', width)}[/]"
+            : $"[{Accent}]{new string('━', full)}╸[/][grey19]{new string('━', width - full - 1)}[/]";
+    }
+
+    private static string SpeedText(double progress, double speed, string? eta = null) =>
+        progress >= 0.999 ? $"[{Dim}]正在合并[/]"
+        : speed > 0 ? $"[{Accent}]{Size(speed)}/s[/]" + (eta is null ? "" : $"  [{Dim}]还剩 {eta}[/]")
+        : $"[{Dim}]连接中[/]";
+
+    private static string? Remaining(double progress, double downloaded, double speed)
+    {
+        if (progress < 0.03 || progress >= 0.999 || speed <= 0 || downloaded <= 0) return null;
+        return Duration(downloaded * (1 - progress) / progress / speed);
+    }
+
+    private static string Duration(double seconds) =>
+        seconds < 60 ? $"{Math.Max(1, (int)Math.Ceiling(seconds))} 秒"
+        : seconds < 3600 ? $"{(int)Math.Ceiling(seconds / 60)} 分钟"
+        : $"{seconds / 3600:0.#} 小时";
+
+    internal static string Size(double bytes)
+    {
+        string[] units = ["B", "KB", "MB", "GB", "TB"];
+        var value = Math.Max(0, bytes);
+        var unit = 0;
+        while (value >= 1024 && unit < units.Length - 1)
+        {
+            value /= 1024;
+            unit++;
+        }
+        return unit == 0 || value >= 10 ? $"{Math.Round(value):0} {units[unit]}" : $"{value:0.0} {units[unit]}";
+    }
+
+    private static bool IsQuantity(string text) =>
+        System.Text.RegularExpressions.Regex.IsMatch(text, @"^[\d.,]+ (B|KB|MB|GB|TB|kbps)$");
+
+    private static string AudioName(Audio audio) => audio.shortCodecs switch
+    {
+        "M4A" or "MP4A" => "AAC",
+        "EAC3" or "EC3" => "杜比音效",
+        "FLAC" or "FLA" => "Hi-Res 无损",
+        _ => audio.codecs
+    };
+
+    private static Dictionary<string, int> Priorities(string? text)
+    {
+        var result = new Dictionary<string, int>();
+        foreach (var item in (text ?? "").Replace("，", ",").Split(',').Select(x => x.Trim().ToUpperInvariant()).Where(x => x.Length > 0))
+            result.TryAdd(item, result.Count);
+        return result;
+    }
+
+    private static string FitTail(string text, int columns)
+    {
+        if (Width(text) <= columns) return text;
+        var runes = text.EnumerateRunes().ToList();
+        var used = 1;
+        var start = runes.Count;
+        while (start > 0 && used + Logger.ProgressLine.GetDisplayWidth(runes[start - 1]) <= columns)
+            used += Logger.ProgressLine.GetDisplayWidth(runes[--start]);
+        return "…" + string.Concat(runes.Skip(start).Select(r => r.ToString()));
+    }
+
+    private static readonly (string Name, string Description)[] Commands =
+    [
+        ("/settings", "设置"),
+        ("/login", "登录网页账号"),
+        ("/logintv", "登录 TV 账号"),
+        ("/quit", "退出")
+    ];
+
+    private static readonly (string Key, string Description)[] Shortcuts =
+    [
+        ("回车", "开始下载"),
+        ("/", "打开命令"),
+        ("Esc", "清空输入，再按一次退出"),
+        ("Ctrl+C", "立即退出")
+    ];
+
+    private static string? ReadInput(string placeholder = Placeholder, string initial = "", string hint = "/ 命令   ? 快捷键",
+        bool command = true)
+    {
+        var editor = new LineEditor(initial);
+        var inner = Math.Clamp(WindowWidth() - 8, 20, 72);
+        var drawn = 0;
+        var up = 0;
+        var selected = 0;
+        var showShortcuts = false;
+        List<(string Name, string Description)> Matches()
+        {
+            var text = editor.Text;
+            return command && text.StartsWith('/') && !text.Contains(' ')
+                ? Commands.Where(c => c.Name.StartsWith(text, StringComparison.OrdinalIgnoreCase)).ToList()
+                : [];
+        }
+        bool MenuOpen() => command && editor.Text.StartsWith('/') && !editor.Text.Contains(' ');
+        string Ghost()
+        {
+            if (!MenuOpen() || editor.Cursor != editor.Length) return "";
+            var matches = Matches();
+            if (matches.Count == 0) return "";
+            var name = matches[Math.Clamp(selected, 0, matches.Count - 1)].Name;
+            return name.Length > editor.Text.Length ? name[editor.Text.Length..] : "";
+        }
+        void Render()
+        {
+            string content;
+            int caret;
+            if (editor.IsEmpty)
+            {
+                content = $"[{Accent}]›[/] [{Dim}]{Esc(Fit(placeholder, inner - 3))}[/]";
+                caret = 0;
+                content += new string(' ', Math.Max(0, inner - 2 - Width(Fit(placeholder, inner - 3))));
+            }
+            else
+            {
+                var (visible, offset) = editor.View(inner - 3);
+                var ghost = Ghost();
+                if (Width(visible) + Width(ghost) > inner - 3) ghost = "";
+                content = $"[{Accent}]›[/] {Esc(visible)}[{Dim}]{Esc(ghost)}[/]{new string(' ', Math.Max(0, inner - 2 - Width(visible) - Width(ghost)))}";
+                caret = offset;
+            }
+            var column = 2 + 2 + 2 + caret + 1;
+            var lines = new List<string>
+            {
+                $"  [{Frame}]╭{new string('─', inner + 2)}╮[/]",
+                $"  [{Frame}]│[/] {content} [{Frame}]│[/]",
+                $"  [{Frame}]╰{new string('─', inner + 2)}╯[/]"
+            };
+            if (MenuOpen())
+            {
+                var matches = Matches();
+                selected = Math.Clamp(selected, 0, Math.Max(0, matches.Count - 1));
+                var width = Commands.Max(c => c.Name.Length);
+                if (matches.Count == 0) lines.Add($"    [{Dim}]没有匹配的命令[/]");
+                for (var i = 0; i < matches.Count; i++)
+                {
+                    var name = Esc(matches[i].Name.PadRight(width));
+                    var description = Esc(matches[i].Description);
+                    lines.Add(i == selected
+                        ? $"  [{Accent}]❯[/] [{Accent}]{name}[/]   {description}"
+                        : $"    [{Dim}]{name}   {description}[/]");
+                }
+            }
+            else if (showShortcuts)
+            {
+                var width = Shortcuts.Max(s => Width(s.Key));
+                foreach (var (key, description) in Shortcuts)
+                    lines.Add($"    {Esc(Pad(key, width))}   [{Dim}]{Esc(description)}[/]");
+            }
+            else
+            {
+                lines.Add($"    [{Dim}]{Esc(hint)}[/]");
+            }
+            var before = drawn > 0 ? $"\u001b[{up}B\r" : "";
+            up = lines.Count - 1;
+            drawn = Redraw(drawn, lines, before, $"\u001b[{up}A\u001b[{column}G");
+        }
+        string? Finish(string? result)
+        {
+            Redraw(drawn, [], $"\u001b[{up}B\r");
+            return result;
+        }
+        Render();
+        while (true)
+        {
+            var key = Console.ReadKey(true);
+            var wasShowingShortcuts = showShortcuts;
+            showShortcuts = false;
+            var control = (key.Modifiers & ConsoleModifiers.Control) != 0;
+            switch (key.Key)
+            {
+                case ConsoleKey.Enter when MenuOpen():
+                    var matches = Matches();
+                    if (matches.Count > 0) return Finish(matches[selected].Name);
+                    break;
+                case ConsoleKey.Enter:
+                    return Finish(editor.Text);
+                case ConsoleKey.Tab when MenuOpen() && Matches().Count > 0:
+                    editor.Replace(Matches()[selected].Name);
+                    break;
+                case ConsoleKey.UpArrow when MenuOpen():
+                    selected = Math.Max(0, selected - 1);
+                    break;
+                case ConsoleKey.DownArrow when MenuOpen():
+                    selected = Math.Min(Math.Max(0, Matches().Count - 1), selected + 1);
+                    break;
+                case ConsoleKey.LeftArrow:
+                    editor.Left();
+                    break;
+                case ConsoleKey.RightArrow when Ghost().Length > 0:
+                    editor.Replace(editor.Text + Ghost());
+                    break;
+                case ConsoleKey.RightArrow:
+                    editor.Right();
+                    break;
+                case ConsoleKey.Home:
+                case ConsoleKey.A when control:
+                    editor.Home();
+                    break;
+                case ConsoleKey.End:
+                case ConsoleKey.E when control:
+                    editor.End();
+                    break;
+                case ConsoleKey.U when control:
+                    editor.DeleteToStart();
+                    selected = 0;
+                    break;
+                case ConsoleKey.K when control:
+                    editor.DeleteToEnd();
+                    selected = 0;
+                    break;
+                case ConsoleKey.Delete:
+                    editor.Delete();
+                    selected = 0;
+                    break;
+                case ConsoleKey.Escape when wasShowingShortcuts:
+                    break;
+                case ConsoleKey.Escape when editor.IsEmpty || !command:
+                    return Finish(null);
+                case ConsoleKey.Escape:
+                    editor.Replace("");
+                    break;
+                case ConsoleKey.Backspace:
+                    editor.Backspace();
+                    selected = 0;
+                    break;
+                default:
+                    if (command && key.KeyChar == '?' && editor.IsEmpty)
+                    {
+                        showShortcuts = !wasShowingShortcuts;
+                        break;
+                    }
+                    if (key.KeyChar != '\0' && !char.IsControl(key.KeyChar))
+                    {
+                        editor.Insert(key.KeyChar);
+                        selected = 0;
+                    }
+                    break;
+            }
+            Render();
+        }
+    }
+
+    private static int Select(string title, string meta, IReadOnlyList<string[]> rows, int recommended, string enter,
+        string tagLabel = "推荐")
+    {
+        var widths = Enumerable.Range(0, rows[0].Length).Select(c => rows.Max(r => Width(r[c]))).ToArray();
+        var numeric = Enumerable.Range(0, rows[0].Length).Select(c => rows.All(r => IsQuantity(r[c]))).ToArray();
+        var cursor = Math.Max(0, recommended);
+        var drawn = 0;
+        Show(false);
+        try
+        {
+            while (true)
+            {
+                var lines = new List<string> { $"  [bold]{Esc(Fit(title, WindowWidth() - 4))}[/]" };
+                if (meta.Length > 0) lines.Add($"  [{Dim}]{Esc(meta)}[/]");
+                lines.Add("");
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    var cells = string.Join("   ", rows[i].Select((cell, c) => Esc(numeric[c] ? new string(' ', widths[c] - Width(cell)) + cell : Pad(cell, widths[c]))));
+                    var tag = i == recommended ? $"  [{Accent}]{Esc(tagLabel)}[/]" : "";
+                    lines.Add(i == cursor ? $"  [{Accent}]❯[/]  [bold]{cells}[/]{tag}" : $"     [{Dim}]{cells}[/]{tag}");
+                }
+                lines.Add("");
+                lines.AddRange(Hints($"↑↓ 选择  {enter}  Esc 取消"));
+                drawn = Redraw(drawn, lines);
+                var key = Console.ReadKey(true);
+                switch (key.Key)
+                {
+                    case ConsoleKey.UpArrow or ConsoleKey.K:
+                        cursor = (cursor + rows.Count - 1) % rows.Count;
+                        break;
+                    case ConsoleKey.DownArrow or ConsoleKey.J:
+                        cursor = (cursor + 1) % rows.Count;
+                        break;
+                    case ConsoleKey.Enter:
+                        return cursor;
+                    case ConsoleKey.Escape or ConsoleKey.Q:
+                        return -1;
+                }
+            }
+        }
+        finally
+        {
+            Redraw(drawn, []);
+            Show(true);
+        }
+    }
+
+    private static async Task<Dictionary<int, List<SkipSegment>>> FindSegmentsAsync(MyOption option, List<Page> pages, bool onlyPage)
+    {
+        var result = new Dictionary<int, List<SkipSegment>>();
+        if (string.IsNullOrEmpty(option.SponsorServer)) return result;
+        var categories = SponsorSegments.Split(option.SponsorCategories);
+        var groups = pages.Where(p => !string.IsNullOrEmpty(p.aid)).GroupBy(p => p.bvid).ToList();
+        await Parallel.ForEachAsync(groups, new ParallelOptions { MaxDegreeOfParallelism = 6 }, async (group, token) =>
+        {
+            try
+            {
+                var byCid = await SponsorSegments.FetchAsync(option.SponsorServer, group.Key, categories, token);
+                foreach (var page in group)
+                {
+                    var list = SponsorSegments.ForPage(byCid, page, onlyPage);
+                    if (list.Count > 0) lock (result) result[page.index] = list;
+                }
+            }
+            catch (Exception)
+            {
+            }
+        });
+        return result;
+    }
+
+    private sealed record Setting(string Group, string Label, string[] Aliases, string Kind,
+        (string Value, string Label)[] Choices, string Empty = "", string Default = "", Func<string?, string?>? Validate = null);
+
+    private static (string, string)[] Toggle(string on, string off) => [("true", on), ("false", off)];
+
+    private static readonly string[][] ApiAliases = [["--use-tv-api", "-tv"], ["--use-app-api", "-app"], ["--use-intl-api", "-intl"]];
+
+    private static readonly Setting[] Settings =
+    [
+        new("下载", "画质优先", ["--dfn-priority", "-q"], "text", [], "最高画质"),
+        new("下载", "编码优先", ["--encoding-priority", "-e"], "text", [], "自动"),
+        new("下载", "下载工具", ["--use-aria2c", "-aria2"], "bool", Toggle("aria2c", "内置下载器"), Default: "false"),
+        new("下载", "多线程下载", ["--multi-thread", "-mt"], "bool", Toggle("开启", "关闭"), Default: "true"),
+        new("下载", "保存位置", ["--work-dir"], "text", [], "当前目录"),
+        new("下载", "单 P 文件名", ["--file-pattern", "-F"], "text", [], "默认"),
+        new("下载", "多 P 文件名", ["--multi-file-pattern", "-M"], "text", [], "默认"),
+        new("下载", "分 P 间隔秒数", ["--delay-per-page"], "text", [], "不间隔",
+            Validate: v => double.TryParse(v, out var n) && n >= 0 ? null : "请输入秒数，比如 3"),
+        new("下载", "记录已下载", ["--save-archives-to-file"], "bool", Toggle("开启", "关闭"), Default: "false"),
+
+        new("内容", "字幕", ["--skip-subtitle"], "bool", Toggle("跳过", "下载"), Default: "false"),
+        new("内容", "AI 字幕", ["--ai-subtitle-policy"], "choice",
+            [("exclude", "不下载 AI 字幕"), ("include", "人工和 AI 字幕都下载"), ("prefer-human", "人工优先，缺的语言用 AI 补"), ("only", "只下载 AI 字幕")],
+            Default: "exclude", Validate: SubtitleSelection.ValidatePolicy),
+        new("内容", "字幕语言", ["--subtitle-language"], "text", [], "全部", Validate: SubtitleSelection.ValidateLanguage),
+        new("内容", "弹幕", ["--download-danmaku", "-dd"], "bool", Toggle("下载", "不下载"), Default: "false"),
+        new("内容", "弹幕格式", ["--download-danmaku-formats", "-ddf"], "text", [], "默认"),
+        new("内容", "封面", ["--skip-cover"], "bool", Toggle("跳过", "下载"), Default: "false"),
+        new("内容", "合并音视频", ["--skip-mux"], "bool", Toggle("不合并", "合并"), Default: "false"),
+        new("内容", "精简元数据", ["--simply-mux"], "bool", Toggle("开启", "关闭"), Default: "false"),
+        new("内容", "配音语言", ["--audio-language"], "text", [], "默认", Validate: AudioLanguageSelection.ValidateCode),
+        new("内容", "音轨语言标记", ["--language"], "text", [], "不设置"),
+
+        new("空降助手", "片段处理", ["--sponsor-action"], "choice",
+            [("ask", "每次询问"), ("chapter", "写成章节"), ("cut", "直接剪掉"), ("none", "不处理")], Default: "ask",
+            Validate: SponsorSegments.ValidateAction),
+        new("空降助手", "服务器", ["--sponsor-server"], "text", [], "未设置", Validate: SponsorSegments.ValidateServer),
+        new("空降助手", "片段类型", ["--sponsor-categories"], "categories", [], Validate: SponsorSegments.ValidateCategories),
+
+        new("解析", "解析接口", [], "api", [("web", "网页"), ("tv", "TV"), ("app", "APP"), ("intl", "国际版")], "网页"),
+
+        new("网络", "强制 HTTP", ["--force-http"], "choice", [("", "自动"), ("true", "开启"), ("false", "关闭")], "自动"),
+        new("网络", "替换下载服务器", ["--force-replace-host"], "bool", Toggle("开启", "关闭"), Default: "true"),
+        new("网络", "指定下载服务器", ["--upos-host"], "text", [], "不指定"),
+        new("网络", "允许 PCDN", ["--allow-pcdn"], "bool", Toggle("允许", "不允许"), Default: "false"),
+        new("网络", "User-Agent", ["--user-agent", "-ua"], "text", [], "自动"),
+
+        new("工具", "ffmpeg 路径", ["--ffmpeg-path"], "text", [], "自动查找"),
+        new("工具", "用 MP4Box 合并", ["--use-mp4box"], "bool", Toggle("开启", "关闭"), Default: "false"),
+        new("工具", "MP4Box 路径", ["--mp4box-path"], "text", [], "自动查找"),
+        new("工具", "aria2c 路径", ["--aria2c-path"], "text", [], "自动查找"),
+        new("工具", "aria2c 参数", ["--aria2c-args"], "text", [], "默认")
+    ];
+
+    private static string SettingValue(Setting setting, ConfigFileEditor editor)
+    {
+        switch (setting.Kind)
+        {
+            case "bool":
+                var flag = editor.Get(setting.Aliases, flag: true)?.Trim().ToLowerInvariant();
+                return flag is null ? setting.Default : flag is "false" or "0" ? "false" : "true";
+            case "api":
+                for (var i = 0; i < ApiAliases.Length; i++)
+                {
+                    var on = editor.Get(ApiAliases[i], flag: true)?.Trim().ToLowerInvariant();
+                    if (on is not null and not "false") return setting.Choices[i + 1].Value;
+                }
+                return "web";
+            case "choice":
+                var chosen = editor.Get(setting.Aliases)?.Trim().ToLowerInvariant();
+                return string.IsNullOrEmpty(chosen) ? ChoiceDefault(setting, editor) : chosen;
+            default:
+                return editor.Get(setting.Aliases)?.Trim() ?? "";
+        }
+    }
+
+    private static string ChoiceDefault(Setting setting, ConfigFileEditor editor) =>
+        setting.Aliases.Contains("--ai-subtitle-policy")
+        && editor.Get(["--skip-ai"], flag: true)?.Trim().ToLowerInvariant() is "false" or "0"
+            ? "include"
+            : setting.Default;
+
+    private static string SettingText(Setting setting, ConfigFileEditor editor)
+    {
+        var value = SettingValue(setting, editor);
+        return setting.Kind switch
+        {
+            "bool" or "api" or "choice" => setting.Choices.FirstOrDefault(c => c.Value.Equals(value, StringComparison.OrdinalIgnoreCase)).Label
+                ?? (value.Length == 0 ? setting.Empty : value),
+            "categories" => string.Join("、", SponsorSegments.Split(value).Select(SponsorSegments.Name)),
+            _ => value.Length == 0 ? setting.Empty : value
+        };
+    }
+
+    private static void SaveSetting(Setting setting, ConfigFileEditor editor, string? value)
+    {
+        switch (setting.Kind)
+        {
+            case "bool":
+                if (value == setting.Default) editor.Set(setting.Aliases, null, flag: true);
+                else if (value == "true") editor.Set(setting.Aliases, "", flag: true);
+                else editor.Set(setting.Aliases, "false");
+                break;
+            case "choice":
+                editor.Set(setting.Aliases, string.IsNullOrEmpty(value) || value == ChoiceDefault(setting, editor) ? null : value);
+                break;
+            case "api":
+                foreach (var aliases in ApiAliases) editor.Set(aliases, null, flag: true);
+                var index = Array.FindIndex(setting.Choices, c => c.Value == value) - 1;
+                if (index >= 0) editor.Set(ApiAliases[index], "", flag: true);
+                break;
+            default:
+                editor.Set(setting.Aliases, string.IsNullOrEmpty(value) ? null : value);
+                break;
+        }
+        editor.Save();
+    }
+
+    private static void RunSettings()
+    {
+        var path = Path.Combine(Program.APP_DIR, "BBDownT.config");
+        var cursor = 0;
+        var drawn = 0;
+        string? note = null;
+        var labelWidth = Settings.Max(s => Width(s.Label));
+        while (true)
+        {
+            var editor = ConfigFileEditor.Load(path);
+            var rows = new List<(string Line, int Index)>();
+            string? group = null;
+            for (var i = 0; i < Settings.Length; i++)
+            {
+                if (Settings[i].Group != group)
+                {
+                    group = Settings[i].Group;
+                    if (rows.Count > 0) rows.Add(("", -1));
+                    rows.Add(($"  [bold]{Esc(group)}[/]", -1));
+                }
+                var value = Esc(Fit(SettingText(Settings[i], editor), Math.Max(10, WindowWidth() - labelWidth - 10)));
+                var label = Esc(Pad(Settings[i].Label, labelWidth));
+                rows.Add((i == cursor ? $"  [{Accent}]❯[/] {label}  [{Accent}]{value}[/]" : $"    {label}  [{Dim}]{value}[/]", i));
+            }
+            var window = Math.Max(6, WindowHeight() - 10);
+            var at = rows.FindIndex(r => r.Index == cursor);
+            var top = Math.Clamp(at - window / 2, 0, Math.Max(0, rows.Count - window));
+            var lines = new List<string>
+            {
+                $"  [bold]设置[/]  [{Dim}]{Esc(FitTail(HomePath(path), Math.Max(10, WindowWidth() - 12)))}[/]",
+                ""
+            };
+            lines.AddRange(rows.Skip(top).Take(window).Select(r => r.Line));
+            if (rows.Count > window) lines.Add($"    [{Dim}]{(top + window < rows.Count ? "↓ 还有更多" : "↑ 已到底")}[/]");
+            lines.Add("");
+            if (note is not null) lines.Add($"  {note}");
+            lines.AddRange(Hints("↑↓ 选择  回车修改  Esc 返回"));
+            Show(false);
+            drawn = Redraw(drawn, lines);
+            var key = Console.ReadKey(true);
+            switch (key.Key)
+            {
+                case ConsoleKey.UpArrow:
+                    cursor = (cursor + Settings.Length - 1) % Settings.Length;
+                    break;
+                case ConsoleKey.DownArrow:
+                    cursor = (cursor + 1) % Settings.Length;
+                    break;
+                case ConsoleKey.PageUp:
+                    cursor = Math.Max(0, cursor - window);
+                    break;
+                case ConsoleKey.PageDown:
+                    cursor = Math.Min(Settings.Length - 1, cursor + window);
+                    break;
+                case ConsoleKey.Escape:
+                    Redraw(drawn, []);
+                    Show(true);
+                    return;
+                case ConsoleKey.Enter:
+                    Redraw(drawn, []);
+                    drawn = 0;
+                    Show(true);
+                    note = EditSetting(Settings[cursor], editor);
+                    break;
+            }
+        }
+    }
+
+    private static string? EditSetting(Setting setting, ConfigFileEditor editor)
+    {
+        string? value;
+        switch (setting.Kind)
+        {
+            case "choice":
+            case "bool":
+            case "api":
+            {
+                var rows = setting.Choices.Select(c => new[] { c.Label }).ToList();
+                var current = SettingValue(setting, editor);
+                var index = Select(setting.Label, "", rows,
+                    Array.FindIndex(setting.Choices, c => c.Value.Equals(current, StringComparison.OrdinalIgnoreCase)), "回车确定", "当前");
+                if (index < 0) return null;
+                value = setting.Choices[index].Value;
+                break;
+            }
+            case "categories":
+            {
+                var picked = PickCategories(SponsorSegments.Split(SettingValue(setting, editor)));
+                if (picked is null) return null;
+                value = string.Join(",", picked);
+                break;
+            }
+            default:
+            {
+                var input = ReadInput($"留空表示默认（{setting.Empty}）", SettingValue(setting, editor),
+                    $"{setting.Label} · 回车保存  Esc 取消", command: false);
+                if (input is null) return null;
+                value = input.Trim();
+                break;
+            }
+        }
+        if (!string.IsNullOrEmpty(value) && setting.Validate?.Invoke(value) is { } error)
+            return $"[red]✗[/] [{Dim}]{Esc(error)}[/]";
+        SaveSetting(setting, editor, value);
+        return $"[{Accent}]已保存[/] [{Dim}]{Esc(setting.Label)}：{Esc(SettingText(setting, editor))}[/]";
+    }
+
+    private static List<string>? PickCategories(ISet<string> current)
+    {
+        var all = SponsorSegments.KnownCategories.ToList();
+        var picked = new HashSet<string>(current);
+        var cursor = 0;
+        var drawn = 0;
+        Show(false);
+        try
+        {
+            while (true)
+            {
+                var lines = new List<string> { "  [bold]片段类型[/]", $"  [{Dim}]已选[/] [{Accent}]{picked.Count}[/]", "" };
+                for (var i = 0; i < all.Count; i++)
+                {
+                    var mark = picked.Contains(all[i]) ? $"[{Accent}]●[/]" : $"[{Dim}]○[/]";
+                    var name = Esc(SponsorSegments.Name(all[i]));
+                    lines.Add(i == cursor ? $"  [{Accent}]❯[/] {mark}  [bold]{name}[/]" : $"    {mark}  {name}");
+                }
+                lines.Add("");
+                lines.AddRange(Hints("空格 勾选  A 全选/全不选  回车保存  Esc 取消"));
+                drawn = Redraw(drawn, lines);
+                var key = Console.ReadKey(true);
+                switch (key.Key)
+                {
+                    case ConsoleKey.UpArrow:
+                        cursor = Math.Max(0, cursor - 1);
+                        break;
+                    case ConsoleKey.DownArrow:
+                        cursor = Math.Min(all.Count - 1, cursor + 1);
+                        break;
+                    case ConsoleKey.Spacebar:
+                        if (!picked.Remove(all[cursor])) picked.Add(all[cursor]);
+                        break;
+                    case ConsoleKey.A:
+                        if (picked.Count == all.Count) picked.Clear(); else picked.UnionWith(all);
+                        break;
+                    case ConsoleKey.Enter when picked.Count > 0:
+                        return all.Where(picked.Contains).ToList();
+                    case ConsoleKey.Escape:
+                        return null;
+                }
+            }
+        }
+        finally
+        {
+            Redraw(drawn, []);
+            Show(true);
+        }
+    }
+
+    private static List<Page>? PickItems(string title, List<Page> pages, bool isList, string unit)
+    {
+        var order = isList && pages.Any(p => p.pubTime > 0)
+            ? pages.OrderByDescending(p => p.pubTime).ToList()
+            : pages.ToList();
+        var picked = new HashSet<int>(order.Select(p => p.index));
+        var owner = pages.Select(p => p.ownerName).Distinct().Count() == 1 ? pages[0].ownerName : null;
+        var labelWidth = order.Max(p => Width(Label(p, isList)));
+        var cursor = 0;
+        var top = 0;
+        var jump = "";
+        string? search = null;
+        var drawn = 0;
+        Show(false);
+        try
+        {
+            while (true)
+            {
+                var window = Math.Clamp(WindowHeight() - 10, 5, 15);
+                if (cursor < top) top = cursor;
+                if (cursor >= top + window) top = cursor - window + 1;
+                var chosen = order.Where(p => picked.Contains(p.index)).ToList();
+                var minutes = (int)Math.Round(chosen.Sum(p => p.dur) / 60.0);
+                var count = isList ? $"{pages.Count} {unit}" : $"{pages.Count} P";
+                var meta = string.Join(" · ", new[] { owner, count }.Where(x => !string.IsNullOrEmpty(x)));
+                var lines = new List<string>
+                {
+                    $"  [bold]{Esc(Fit(title, WindowWidth() - 4))}[/]",
+                    $"  [{Dim}]{Esc(meta)} · 已选[/] [{Accent}]{chosen.Count}{(isList ? "" : " P")}[/]"
+                        + (minutes > 0 ? $" [{Dim}]· 约 {minutes} 分钟[/]" : ""),
+                    ""
+                };
+                var budget = Math.Min(TitleBudget(labelWidth + 18 + (isList ? 12 : 0)), order.Max(p => Width(p.title)));
+                for (var i = top; i < Math.Min(order.Count, top + window); i++)
+                {
+                    var page = order[i];
+                    var on = picked.Contains(page.index);
+                    var mark = on ? $"[{Accent}]●[/]" : $"[{Dim}]○[/]";
+                    var label = Esc(Pad(Label(page, isList), labelWidth));
+                    var name = Esc(Pad(Fit(page.title, budget), budget));
+                    var extra = Esc(FormatDuration(page.dur).PadLeft(7))
+                        + (isList && page.pubTime > 0 ? "  " + DateTimeOffset.FromUnixTimeSeconds(page.pubTime).ToLocalTime().ToString("yyyy-MM-dd") : "");
+                    lines.Add(i == cursor
+                        ? $"  [{Accent}]❯[/] {mark}  [bold]{label}  {name}[/]  [{Dim}]{extra}[/]"
+                        : on ? $"    {mark}  {label}  {name}  [{Dim}]{extra}[/]"
+                        : $"    {mark}  [{Dim}]{label}  {name}  {extra}[/]");
+                }
+                if (order.Count > window)
+                {
+                    var end = Math.Min(order.Count, top + window);
+                    var more = order.Count - end;
+                    lines.Add($"       [{Dim}]{top + 1}–{end} / {order.Count}{(more > 0 ? $"  ↓ 还有 {more} 个" : "")}[/]");
+                }
+                lines.Add("");
+                if (search is not null)
+                    lines.Add($"  [{Accent}]搜索[/] {Esc(FitTail(search, Math.Max(6, WindowWidth() - 30)))}[{Accent}]▏[/]  [{Dim}]回车或 Esc 结束[/]");
+                else if (jump.Length > 0)
+                    lines.Add($"  [{Accent}]跳转到 {jump}[/]  [{Dim}]Esc 取消[/]");
+                else
+                    lines.AddRange(Hints("空格 勾选  A 全选/全不选  数字 跳转  S 搜索  回车 下一步  Esc 取消"));
+                drawn = Redraw(drawn, lines);
+
+                var key = Console.ReadKey(true);
+                if (key.Key == ConsoleKey.UpArrow) { cursor = Math.Max(0, cursor - 1); continue; }
+                if (key.Key == ConsoleKey.DownArrow) { cursor = Math.Min(order.Count - 1, cursor + 1); continue; }
+                if (key.Key == ConsoleKey.PageUp) { cursor = Math.Max(0, cursor - window); continue; }
+                if (key.Key == ConsoleKey.PageDown) { cursor = Math.Min(order.Count - 1, cursor + window); continue; }
+
+                if (search is not null)
+                {
+                    if (key.Key is ConsoleKey.Enter or ConsoleKey.Escape) search = null;
+                    else if (key.Key == ConsoleKey.Backspace) search = search.Length > 0 ? search[..^1] : search;
+                    else if (key.KeyChar != '\0' && !char.IsControl(key.KeyChar)) search += key.KeyChar;
+                    if (search is { Length: > 0 })
+                    {
+                        var hit = order.FindIndex(p => p.title.Contains(search, StringComparison.OrdinalIgnoreCase));
+                        if (hit >= 0) cursor = hit;
+                    }
+                    continue;
+                }
+
+                if (char.IsAsciiDigit(key.KeyChar))
+                {
+                    jump += key.KeyChar;
+                    var hit = order.FindIndex(p => p.index.ToString() == jump);
+                    if (hit < 0 && jump.Length > 1)
+                    {
+                        jump = key.KeyChar.ToString();
+                        hit = order.FindIndex(p => p.index.ToString() == jump);
+                    }
+                    if (hit >= 0) cursor = hit;
+                    continue;
+                }
+                if (jump.Length > 0 && key.Key is ConsoleKey.Escape or ConsoleKey.Backspace)
+                {
+                    jump = key.Key == ConsoleKey.Backspace ? jump[..^1] : "";
+                    continue;
+                }
+                jump = "";
+
+                switch (key.Key)
+                {
+                    case ConsoleKey.Spacebar:
+                        var index = order[cursor].index;
+                        if (!picked.Remove(index)) picked.Add(index);
+                        break;
+                    case ConsoleKey.A:
+                        if (picked.Count == order.Count) picked.Clear();
+                        else picked.UnionWith(order.Select(p => p.index));
+                        break;
+                    case ConsoleKey.S:
+                        search = "";
+                        break;
+                    case ConsoleKey.Enter when picked.Count > 0:
+                        return pages.Where(p => picked.Contains(p.index)).ToList();
+                    case ConsoleKey.Escape:
+                        return null;
+                }
+            }
+        }
+        finally
+        {
+            Redraw(drawn, []);
+            Show(true);
+        }
+    }
+
+    private static string Label(Page page, bool isList) => isList ? page.index.ToString() : $"P{page.index}";
+
+    private static string ItemLabel(Page page, bool isList) => $"{Label(page, isList)}  {page.title}";
+
+    private static string ItemTitle(Page page, bool isList) => isList ? page.title : ItemLabel(page, isList);
+
+    private static int WindowWidth()
+    {
+        try { return Console.WindowWidth > 0 ? Console.WindowWidth : 100; }
+        catch (IOException) { return 100; }
+    }
+
+    private static int WindowHeight()
+    {
+        try { return Console.WindowHeight > 0 ? Console.WindowHeight : 30; }
+        catch (IOException) { return 30; }
+    }
+
+    private static int TitleBudget(int reserved) => Math.Max(10, WindowWidth() - reserved - 6);
+
+    private static string Fit(string text, int columns)
+    {
+        if (Width(text) <= columns) return text;
+        var result = new StringBuilder();
+        var used = 0;
+        foreach (var rune in text.EnumerateRunes())
+        {
+            var w = Logger.ProgressLine.GetDisplayWidth(rune);
+            if (used + w > columns - 1) break;
+            result.Append(rune.ToString());
+            used += w;
+        }
+        return result.Append('…').ToString();
+    }
+
+    private static string FormatElapsed(TimeSpan elapsed) =>
+        elapsed.TotalMinutes >= 1 ? $"{(int)Math.Round(elapsed.TotalMinutes)} 分钟" : $"{Math.Max(1, (int)elapsed.TotalSeconds)} 秒";
+
+    private static string Esc(string text) => Markup.Escape(text);
+
+    private static int Redraw(int previous, IReadOnlyList<string> lines, string before = "", string after = "")
+    {
+        var frame = new StringBuilder("\u001b[?2026h").Append(before);
+        if (previous > 0) frame.Append($"\u001b[{previous}A\r");
+        frame.Append("\u001b[J").Append(RenderMarkup(lines)).Append(after).Append("\u001b[?2026l");
+        terminal.Write(frame.ToString());
+        terminal.Flush();
+        return lines.Count;
+    }
+
+    private static string RenderMarkup(IReadOnlyList<string> lines)
+    {
+        if (lines.Count == 0) return "";
+        var buffer = new StringWriter();
+        var capabilities = AnsiConsole.Profile.Capabilities;
+        var console = AnsiConsole.Create(new AnsiConsoleSettings
+        {
+            Ansi = AnsiSupport.Yes,
+            ColorSystem = (ColorSystemSupport)capabilities.ColorSystem,
+            Out = new AnsiConsoleOutput(buffer)
+        });
+        console.Profile.Width = AnsiConsole.Profile.Width;
+        console.Profile.Capabilities.Unicode = capabilities.Unicode;
+        foreach (var line in lines) console.MarkupLine(line);
+        return buffer.ToString().Replace("\r\n", "\n").Replace("\n", "\r\n");
+    }
+
+    private static async Task<T> Spin<T>(string label, Func<Task<T>> work)
+    {
+        var frames = new[] { "·  ", "·· ", "···", " ··", "  ·", "   " };
+        var running = work();
+        var frame = 0;
+        var drawn = 0;
+        Show(false);
+        while (!running.IsCompleted)
+        {
+            drawn = Redraw(drawn, [$"  [#8a8a8a]{label}[/] [{Accent}]{frames[frame++ % frames.Length]}[/]"]);
+            await Task.WhenAny(running, Task.Delay(120));
+        }
+        Redraw(drawn, []);
+        Show(true);
+        return await running;
+    }
+
+    private static async Task<T> Quietly<T>(Func<Task<T>> work, TextWriter? sink = null)
+    {
+        var output = Console.Out;
+        var error = Console.Error;
+        var quiet = TextWriter.Synchronized(sink ?? new StringWriter());
+        Console.SetOut(quiet);
+        Console.SetError(quiet);
+        try
+        {
+            return await work();
+        }
+        finally
+        {
+            Console.SetOut(output);
+            Console.SetError(error);
+        }
+    }
+
+    private static async Task Quietly(Func<Task> work, TextWriter? sink = null)
+    {
+        var output = Console.Out;
+        var error = Console.Error;
+        var quiet = TextWriter.Synchronized(sink ?? new StringWriter());
+        Console.SetOut(quiet);
+        Console.SetError(quiet);
+        try
+        {
+            await work();
+        }
+        finally
+        {
+            Console.SetOut(output);
+            Console.SetError(error);
+        }
+    }
+
+    private static async Task<MyOption?> BuildOptionAsync(string url)
+    {
+        MyOption? captured = null;
+        var code = await Program.InvokeCommandLineAsync([url], option =>
+        {
+            captured = option;
+            return Task.CompletedTask;
+        }, () => 0);
+        return code == 0 ? captured : null;
+    }
+
+    private static void Fail(string title, string reason)
+    {
+        AnsiConsole.MarkupLine($"  [red]✗[/] {Markup.Escape(title)}");
+        AnsiConsole.MarkupLine($"    [#8a8a8a]{Markup.Escape(reason)}[/]");
+        terminal.WriteLine();
+    }
+
+    private static void Show(bool visible)
+    {
+        try
+        {
+            if (visible) AnsiConsole.Cursor.Show(); else AnsiConsole.Cursor.Hide();
+        }
+        catch (IOException)
+        {
+        }
+    }
+
+    private static string FormatDuration(int seconds)
+    {
+        if (seconds <= 0) return "";
+        var time = TimeSpan.FromSeconds(seconds);
+        return time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time:mm\\:ss}" : $"{time:m\\:ss}";
+    }
+
+    private static string DisplayPath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var relative = Path.GetRelativePath(Directory.GetCurrentDirectory(), full);
+        if (relative != "." && !relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative)) return relative;
+        return HomePath(full);
+    }
+
+    private static string HomePath(string path)
+    {
+        var full = Path.GetFullPath(path);
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return home.Length > 0 && (full == home || full.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            ? "~" + full[home.Length..]
+            : full;
+    }
+
+    private static int Width(string text) => Logger.ProgressLine.GetDisplayWidth(text.AsSpan());
+
+    private static string Pad(string text, int width) => text + new string(' ', Math.Max(0, width - Width(text)));
+}

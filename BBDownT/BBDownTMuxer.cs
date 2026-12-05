@@ -185,6 +185,106 @@ static partial class BBDownTMuxer
         }
     }
 
+    internal static int CutSegments(string path, IReadOnlyList<SkipSegment> segments, double duration, List<ViewPoint> chapters)
+    {
+        var kept = SponsorSegments.SnapToKeyframes(SponsorSegments.KeptRanges(segments, duration),
+            Probe(path, ["-select_streams", "v:0", "-skip_frame", "nokey", "-show_entries", "frame=pts_time"])
+                .Select(line => double.TryParse(line.Split(',')[0], System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out var time) ? time : double.NaN)
+                .Where(double.IsFinite).Order().ToList());
+        if (kept.Count == 0) return 0;
+        var cover = Probe(path, ["-show_entries", "stream=index:stream_disposition=attached_pic"])
+            .Select(line => line.Split(','))
+            .FirstOrDefault(fields => fields.Length >= 2 && fields[1] == "1")?[0];
+        var extension = Path.GetExtension(path);
+        var stem = Path.Combine(Path.GetDirectoryName(path)!, Path.GetFileName(path));
+        var pieces = kept.Select((_, i) => $"{stem}.cut{i}{extension}").ToList();
+        var list = stem + ".cut.ffconcat";
+        var meta = stem + ".cut.meta";
+        var output = stem + ".cut" + extension;
+        try
+        {
+            for (var i = 0; i < kept.Count; i++)
+            {
+                var code = RunExe(FFMPEG, PieceArgs(path, kept[i].Start, kept[i].End, pieces[i]));
+                if (code != 0) return code;
+            }
+            File.WriteAllText(list, JoinList(pieces));
+            if (chapters.Count > 0) File.WriteAllText(meta, GetFFmpegMetaString(chapters));
+            var args = JoinArgs(list, path, chapters.Count > 0 ? meta : null, cover, output);
+            LogDebug("ffmpeg命令: {0}", FormatCommandForLog(args));
+            var joined = RunExe(FFMPEG, args);
+            if (joined != 0) return joined;
+            if (!File.Exists(output) || new FileInfo(output).Length == 0) return 1;
+            File.Move(output, path, true);
+            return 0;
+        }
+        finally
+        {
+            foreach (var piece in pieces) File.Delete(piece);
+            File.Delete(list);
+            File.Delete(meta);
+            File.Delete(output);
+        }
+    }
+
+    private static List<string> Probe(string path, IEnumerable<string> query)
+    {
+        var directory = Path.GetDirectoryName(FFMPEG);
+        var name = OperatingSystem.IsWindows() ? "ffprobe.exe" : "ffprobe";
+        var probe = string.IsNullOrEmpty(directory) ? name : Path.Combine(directory, name);
+        try
+        {
+            using Process p = new();
+            p.StartInfo.FileName = probe;
+            foreach (var arg in new[] { "-v", "error" }.Concat(query).Concat(["-of", "csv=p=0", path]))
+                p.StartInfo.ArgumentList.Add(arg);
+            p.StartInfo.UseShellExecute = false;
+            p.StartInfo.RedirectStandardOutput = true;
+            p.StartInfo.RedirectStandardError = true;
+            p.Start();
+            var errors = p.StandardError.ReadToEndAsync();
+            var output = p.StandardOutput.ReadToEnd();
+            p.WaitForExit();
+            errors.Wait();
+            return p.ExitCode == 0
+                ? output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList()
+                : [];
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            LogDebug("无法运行 ffprobe：{0}", e.Message);
+            return [];
+        }
+    }
+
+    internal static List<string> PieceArgs(string input, double start, double end, string output)
+    {
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        List<string> args = ["-loglevel", "error", "-y"];
+        if (start > 0) args.AddRange(["-ss", start.ToString("0.###", culture)]);
+        args.AddRange(["-i", input]);
+        if (end < double.MaxValue / 2) args.AddRange(["-t", (end - start).ToString("0.###", culture)]);
+        args.AddRange(["-map", "0:V?", "-map", "0:a?", "-map", "0:s?", "-c", "copy", "-avoid_negative_ts", "make_zero", output]);
+        return args;
+    }
+
+    internal static string JoinList(IEnumerable<string> pieces) =>
+        "ffconcat version 1.0\n" + string.Concat(pieces.Select(piece => $"file '{piece.Replace("'", "'\\''")}'\n"));
+
+    internal static List<string> JoinArgs(string list, string original, string? chapterFile, string? coverIndex, string output)
+    {
+        List<string> args = ["-loglevel", "warning", "-y", "-f", "concat", "-safe", "0", "-i", list, "-i", original];
+        if (chapterFile is not null) args.AddRange(["-i", chapterFile]);
+        args.AddRange(["-map", "0"]);
+        if (coverIndex is not null) args.AddRange(["-map", $"1:{coverIndex}"]);
+        args.AddRange(["-map_metadata", "1", "-map_chapters", chapterFile is not null ? "2" : "-1", "-c", "copy"]);
+        if (coverIndex is not null) args.AddRange(["-disposition:v:1", "attached_pic"]);
+        if (Path.GetExtension(output).ToLowerInvariant() is ".mp4" or ".m4a" or ".mov") args.AddRange(["-movflags", "+faststart"]);
+        args.Add(output);
+        return args;
+    }
+
     internal static List<string> FFmpegArgs(string videoPath, string audioPath, List<AudioMaterial> audioMaterial, string outPath, string desc, string title, string author, string episodeId, string pic, string lang, List<Subtitle>? subs, bool audioOnly, bool videoOnly, string? chapterFile, long pubTime, bool simplyMux, bool isHevc)
     {
         //----分析并生成-i参数

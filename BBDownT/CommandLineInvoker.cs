@@ -45,7 +45,13 @@ internal static class CommandLineInvoker
         AddValidator(AudioLanguage, AudioLanguageSelection.ValidateCode);
         AddValidator(SubtitleLanguage, SubtitleSelection.ValidateLanguage);
         AddValidator(AiSubtitlePolicy, SubtitleSelection.ValidatePolicy);
+        AddValidator(SponsorServer, SponsorSegments.ValidateServer);
+        AddValidator(SponsorAction, SponsorSegments.ValidateAction);
+        AddValidator(SponsorCategories, SponsorSegments.ValidateCategories);
     }
+    private static readonly Option<string> SponsorServer = Create<string>(["--sponsor-server"], "空降助手兼容服务器地址；设置后会查询视频里的恰饭等片段");
+    private static readonly Option<string> SponsorAction = Create<string>(["--sponsor-action"], "查到片段后的处理方式：ask 每次询问（仅交互界面），chapter 写成章节，cut 直接剪掉，none 不处理；交互界面默认 ask，命令行默认不处理");
+    private static readonly Option<string> SponsorCategories = Create<string>(["--sponsor-categories"], $"要处理的片段类型，逗号分隔，默认 {SponsorSegments.DefaultCategories}；可选 sponsor,selfpromo,interaction,intro,outro,preview,filler,music_offtopic,padding");
     private static readonly Option<bool> VideoAscending = Create<bool>(["--video-ascending"], "视频升序(最小体积优先)");
     private static readonly Option<bool> AudioAscending = Create<bool>(["--audio-ascending"], "音频升序(最小体积优先)");
     private static readonly Option<bool> AllowPcdn = Create<bool>(["--allow-pcdn"], "不替换PCDN域名, 仅在正常情况与--upos-host均无法下载时使用");
@@ -152,6 +158,9 @@ internal static class CommandLineInvoker
             if (parseResult.GetResult(SkipAi) is { Implicit: false }) option.SkipAi = parseResult.GetValue(SkipAi)!;
             if (parseResult.GetResult(SubtitleLanguage) is { Implicit: false }) option.SubtitleLanguage = parseResult.GetValue(SubtitleLanguage);
             if (parseResult.GetResult(AiSubtitlePolicy) is { Implicit: false }) option.AiSubtitlePolicy = parseResult.GetValue(AiSubtitlePolicy);
+            if (parseResult.GetResult(SponsorServer) is { Implicit: false }) option.SponsorServer = parseResult.GetValue(SponsorServer);
+            if (parseResult.GetResult(SponsorAction) is { Implicit: false }) option.SponsorAction = parseResult.GetValue(SponsorAction);
+            if (parseResult.GetResult(SponsorCategories) is { Implicit: false }) option.SponsorCategories = parseResult.GetValue(SponsorCategories);
             if (parseResult.GetResult(VideoAscending) is { Implicit: false }) option.VideoAscending = parseResult.GetValue(VideoAscending)!;
             if (parseResult.GetResult(AudioAscending) is { Implicit: false }) option.AudioAscending = parseResult.GetValue(AudioAscending)!;
             if (parseResult.GetResult(AllowPcdn) is { Implicit: false }) option.AllowPcdn = parseResult.GetValue(AllowPcdn)!;
@@ -225,6 +234,9 @@ internal static class CommandLineInvoker
             SkipAi,
             SubtitleLanguage,
             AiSubtitlePolicy,
+            SponsorServer,
+            SponsorAction,
+            SponsorCategories,
             VideoAscending,
             AudioAscending,
             AllowPcdn,

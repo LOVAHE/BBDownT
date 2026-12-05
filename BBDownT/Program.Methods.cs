@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
+using System.Runtime.ExceptionServices;
+using System.Threading;
 using System.Threading.Tasks;
 using static BBDownT.Core.Entity.Entity;
 using static BBDownT.BBDownTUtil;
@@ -559,6 +561,57 @@ internal partial class Program
         var identity = string.Concat(fields.Select(value => value.Length + ":" + value));
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
             System.Text.Encoding.UTF8.GetBytes(identity))).ToLowerInvariant();
+    }
+
+    internal static List<Audio> PreferAudio(List<Audio> tracks, string? codec, long bandwidth)
+    {
+        if (string.IsNullOrEmpty(codec)) return tracks;
+        var match = tracks.Where(track => track.shortCodecs == codec)
+            .OrderBy(track => Math.Abs(track.bandwith - bandwidth)).FirstOrDefault();
+        return match is null ? tracks : [match, .. tracks.Where(track => !ReferenceEquals(track, match))];
+    }
+
+    internal static async Task DownloadTracksAsync(IReadOnlyList<Func<DownloadConfig, Task>> tracks, DownloadConfig downloadConfig)
+    {
+        if (tracks.Count < 2 || !downloadConfig.MultiThread)
+        {
+            foreach (var track in tracks) await track(downloadConfig);
+            return;
+        }
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(downloadConfig.CancellationToken);
+        using var progress = new CombinedDownloadProgress(downloadConfig.RelatedTask);
+        using var limiter = new SemaphoreSlim(Math.Max(8, Environment.ProcessorCount));
+        var shared = downloadConfig with
+        {
+            CancellationToken = cancellation.Token,
+            ProgressGroup = progress,
+            ConnectionLimiter = limiter
+        };
+        var running = tracks.Select(async track =>
+        {
+            try
+            {
+                await track(shared);
+            }
+            catch
+            {
+                cancellation.Cancel();
+                throw;
+            }
+        }).ToArray();
+        try
+        {
+            await Task.WhenAll(running);
+        }
+        catch
+        {
+            var cause = running.Where(task => task.IsFaulted)
+                .Select(task => task.Exception!.InnerException!)
+                .FirstOrDefault(error => error is not OperationCanceledException);
+            if (cause is not null) ExceptionDispatchInfo.Capture(cause).Throw();
+            throw;
+        }
     }
 
     private static async Task DownloadTrackAsync(string url, string destPath, DownloadConfig downloadConfig,

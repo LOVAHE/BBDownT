@@ -34,6 +34,8 @@ internal static class BBDownTDownloadUtil
         internal CancellationToken CancellationToken { get; set; }
         internal int? MaxParallelDownloads { get; set; }
         internal long ClipSize { get; set; } = DefaultClipSize;
+        internal CombinedDownloadProgress? ProgressGroup { get; set; }
+        internal SemaphoreSlim? ConnectionLimiter { get; set; }
     }
 
     internal static async Task RangeDownloadToTmpAsync(
@@ -123,7 +125,7 @@ internal static class BBDownTDownloadUtil
             if (append && !state!.Validator.Matches(remoteValidator))
             {
                 if (state.Validator.KnownChanged(remoteValidator))
-                    throw new InvalidDataException("续传响应的远端实体校验器已变化，已保留本地数据");
+                    throw CdnVariantMismatch("续传响应的远端实体校验器已变化，已保留本地数据");
                 // A stronger validator appearing is not evidence that the old
                 // bytes match it. Re-read the complete local prefix first.
                 response.Dispose();
@@ -141,7 +143,7 @@ internal static class BBDownTDownloadUtil
             if (failOnRangeNotSupported && (requestedFrom > 0 || toPosition is not null) && !replacedWholeObject)
             {
                 if (expectedResource is not null && expectedResource.Validator.KnownChanged(remoteValidator))
-                    throw new InvalidDataException("远端资源版本已变化，请重新解析后重试");
+                    throw CdnVariantMismatch("远端资源版本已变化，请重新解析后重试");
                 throw new NotSupportedException("Range request is not supported.");
             }
             if (fromPosition != 0) throw new NotSupportedException("Range request is not supported.");
@@ -167,7 +169,7 @@ internal static class BBDownTDownloadUtil
                         new(totalLength, remoteValidator), retryDelay, cancellationToken, sourceObjectHash, onTransferProgress);
                     return;
                 }
-                throw new InvalidDataException("分片响应与本次资源探测的版本不一致");
+                throw CdnVariantMismatch("分片响应与本次资源探测的版本不一致");
             }
         }
         // No truncation happens until a successful, correctly ranged response.
@@ -352,6 +354,10 @@ internal static class BBDownTDownloadUtil
 
     public static async Task DownloadFileAsync(string url, string path, DownloadConfig config,
         HttpClient? httpClient = null, DownloadResourceMetadata? expectedResource = null)
+        => await DownloadFileAsync(url, path, config, httpClient, expectedResource, null);
+
+    private static async Task DownloadFileAsync(string url, string path, DownloadConfig config,
+        HttpClient? httpClient, DownloadResourceMetadata? expectedResource, IDownloadProgressReporter? reporter)
     {
         config.CancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrEmpty(url)) return;
@@ -364,8 +370,7 @@ internal static class BBDownTDownloadUtil
         if (!string.IsNullOrEmpty(desDir) && !Directory.Exists(desDir)) Directory.CreateDirectory(desDir);
         if (config.UseAria2c)
         {
-            await DownloadWithAria2cAsync(url, path, config.Aria2cArgs);
-            Console.WriteLine();
+            await DownloadWithAria2cAsync(url, path, config);
             return;
         }
         // Audio and video paths often share a stem; include the extension.
@@ -383,7 +388,10 @@ internal static class BBDownTDownloadUtil
                 return;
             }
         }
-        using var progress = new ProgressBar(config.RelatedTask);
+        using var ownProgress = reporter is null
+            ? config.ProgressGroup?.Begin(metadata?.TotalLength ?? 0) ?? new ProgressBar(config.RelatedTask)
+            : null;
+        var progress = reporter ?? ownProgress!;
         var tracker = new DownloadProgressTracker(metadata?.TotalLength ?? 0,
             [metadata?.TotalLength ?? long.MaxValue], progress.ReportDownload, message => Log(message));
         var saved = await DownloadResumeState.LoadAsync(OutputPathPolicy.ResolveArtifact(tmpName + ".resume", config.RestrictedOutputRoot));
@@ -430,8 +438,7 @@ internal static class BBDownTDownloadUtil
         LogDebug("Start downloading: {0}", url);
         if (config.UseAria2c)
         {
-            await DownloadWithAria2cAsync(url, path, config.Aria2cArgs);
-            Console.WriteLine();
+            await DownloadWithAria2cAsync(url, path, config);
             return [];
         }
         DownloadResourceMetadata metadata;
@@ -466,7 +473,7 @@ internal static class BBDownTDownloadUtil
         }
         int total = allClips.Count;
         LogDebug("分段数量：{0}", total);
-        using var progress = new ProgressBar(config.RelatedTask);
+        using var progress = config.ProgressGroup?.Begin(fileSize) ?? new ProgressBar(config.RelatedTask);
         var tracker = new DownloadProgressTracker(fileSize,
             allClips.Select(clip => clip.to - clip.from + 1).ToArray(), progress.ReportDownload, message => Log(message));
         var identity = DownloadResumeState.Scope(url, config.ResourceIdentity);
@@ -496,6 +503,8 @@ internal static class BBDownTDownloadUtil
         {
             await Parallel.ForEachAsync(allClips, parallelOptions, async (clip, token) =>
             {
+                var limiter = config.ConnectionLimiter;
+                if (limiter is not null) await limiter.WaitAsync(token);
                 try
                 {
                     await NetworkRetry.ExecuteAsync(attemptToken => RangeDownloadToTmpAsync(clip.index, url,
@@ -517,12 +526,23 @@ internal static class BBDownTDownloadUtil
                     if (Interlocked.CompareExchange(ref firstFailure, failure, null) is null) batch.Cancel();
                     throw failure;
                 }
+                finally
+                {
+                    limiter?.Release();
+                }
             });
         }
         catch
         {
             // ForEachAsync has awaited every worker, including uncancelled
             // checkpoint writes. A peer's cancellation cannot hide the cause.
+            if (IsCdnVariantMismatch(firstFailure?.InnerException)
+                && !config.CancellationToken.IsCancellationRequested)
+            {
+                LogWarn("CDN 节点返回了同一文件的不同版本，改为整段下载...");
+                await DownloadFileAsync(url, path, config, httpClient, null, progress);
+                return [];
+            }
             if (firstFailure is not null) ExceptionDispatchInfo.Capture(firstFailure).Throw();
             config.CancellationToken.ThrowIfCancellationRequested();
             throw;
@@ -592,17 +612,30 @@ internal static class BBDownTDownloadUtil
     private static string? GetSourceObjectHash(string url, DownloadConfig config)
         => config.ResourceIdentity is null ? null : DownloadMediaSource.CreateObjectHash(url);
 
-    private static async Task DownloadWithAria2cAsync(string url, string path, string extraArgs)
+    private static async Task DownloadWithAria2cAsync(string url, string path, DownloadConfig config)
     {
-        var exitCode = await BBDownTAria2c.DownloadFileByAria2cAsync(url, path, extraArgs);
-        EnsureAria2cDownloadSucceeded(exitCode, path);
+        if (config.RelatedTask is null && config.ProgressGroup is null)
+        {
+            var exitCode = await BBDownTAria2c.DownloadFileByAria2cAsync(url, path, config.Aria2cArgs);
+            Console.WriteLine();
+            EnsureAria2cDownloadSucceeded(exitCode, path);
+            return;
+        }
+        using var progress = config.ProgressGroup?.Begin(0) ?? new ProgressBar(config.RelatedTask);
+        var result = await BBDownTAria2c.DownloadFileByAria2cAsync(url, path, config.Aria2cArgs, (value, completed, total) =>
+        {
+            progress.SetTotalLength(total);
+            progress.ReportDownload(value, completed);
+        });
+        if (result.ExitCode == 0) progress.ReportDownload(1, File.Exists(path) ? new FileInfo(path).Length : 0);
+        EnsureAria2cDownloadSucceeded(result.ExitCode, path, result.Reason);
     }
 
-    internal static void EnsureAria2cDownloadSucceeded(int exitCode, string path)
+    internal static void EnsureAria2cDownloadSucceeded(int exitCode, string path, string? reason = null)
     {
         if (exitCode != 0 || File.Exists(path + ".aria2") || !File.Exists(path))
         {
-            throw new InvalidOperationException($"aria2下载失败，退出码: {exitCode}");
+            throw new InvalidOperationException($"aria2下载失败，退出码: {exitCode}" + (reason is null ? "" : $"，{reason}"));
         }
     }
 
@@ -614,6 +647,18 @@ internal static class BBDownTDownloadUtil
         File.Delete(destinationPath + ".verify.tmp");
         File.Delete(destinationPath + ".verify.tmp.resume");
     }
+
+    private const string CdnVariantMismatchKey = "BBDownT.CdnVariantMismatch";
+
+    private static InvalidDataException CdnVariantMismatch(string message)
+    {
+        var error = new InvalidDataException(message);
+        error.Data[CdnVariantMismatchKey] = true;
+        return error;
+    }
+
+    internal static bool IsCdnVariantMismatch(Exception? error) =>
+        error is InvalidDataException && error.Data.Contains(CdnVariantMismatchKey);
 
     private static string GetClipPath(string destinationPath, int index)
         => Path.Combine(Path.GetDirectoryName(destinationPath)!,

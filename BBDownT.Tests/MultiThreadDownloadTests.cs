@@ -40,6 +40,37 @@ public class MultiThreadDownloadTests
     }
 
     [Fact]
+    public async Task ClipsServedFromAnotherCdnVariant_FallBackToOneWholeDownload()
+    {
+        using var files = new MediaTestDirectory();
+        var destination = files.FilePath("track.mp4");
+        files.FilePath("track.mp4.tmp");
+        files.FilePath("track.mp4.tmp.resume");
+        files.FilePath("track.mp4.resume");
+        files.FilePath("00000_track.vclip");
+        files.FilePath("00000_track.vclip.resume");
+        files.FilePath("00001_track.vclip");
+        files.FilePath("00001_track.vclip.resume");
+        var body = "ABCDEFGH"u8.ToArray();
+        using var client = new HttpClient(new DelegateHandler(request =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) };
+            response.Headers.ETag = new EntityTagHeaderValue(request.Headers.Range is null ? "\"node-a\"" : "\"node-b\"");
+            return response;
+        }));
+
+        var config = new BBDownTDownloadUtil.DownloadConfig
+        {
+            ResourceIdentity = "track", ClipSize = 4, RetryDelay = (_, _) => Task.CompletedTask
+        };
+        var manifest = await BBDownTDownloadUtil.MultiThreadDownloadFileAsync(
+            "https://cdn.test/track.mp4", destination, config, client);
+
+        Assert.Empty(manifest);
+        Assert.Equal(body, await File.ReadAllBytesAsync(destination));
+    }
+
+    [Fact]
     public async Task FailedReplacementPreservesThePreviouslyCompletedTrack()
     {
         using var files = new MediaTestDirectory();

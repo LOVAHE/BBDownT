@@ -9,7 +9,7 @@ using BBDownT.Core;
  */
 namespace BBDownT;
 
-class ProgressBar : IDisposable
+class ProgressBar : IDownloadProgressReporter
 {
 	private const int blockCount = 40;
 	private readonly TimeSpan animationInterval = TimeSpan.FromSeconds(1.0 / 8);
@@ -60,7 +60,7 @@ class ProgressBar : IDisposable
 		if (runTimers && (progressLine is not null || RelatedTask is not null)) ResetSpeedTimer();
 	}
 
-	internal void ReportDownload(double value, long transferredBytes, string? status = null)
+	public void ReportDownload(double value, long transferredBytes, string? status = null)
 	{
 		value = NormalizeProgress(value);
 		Interlocked.Exchange(ref currentProgress, value);

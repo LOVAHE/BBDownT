@@ -68,6 +68,7 @@ partial class Program
         {
             Console.CancelKeyPress += Console_CancelKeyPress;
         }
+        if (TuiApp.CanRun(args)) return TuiApp.RunAsync();
         return InvokeCommandLineAsync(
             args,
             RunApp,
@@ -639,14 +640,48 @@ partial class Program
         try
         {
             await runner.RunAsync(plan.Pages, useAidArchive && ReadsMediaArchive(myOption), delay,
-                page => DownloadPageAsync(page, myOption, vInfo, plan.Pages, plan.IsMultiPage, encodingPriority, dfnPriority, firstEncoding,
-                    downloadDanmaku, downloadDanmakuFormats, plan.SavePathFormat, fetchedAid, apiType, relatedTask, subtitleSession),
+                page => ObservePageAsync(relatedTask, page, () => DownloadPageAsync(page, myOption, vInfo, plan.Pages, plan.IsMultiPage, encodingPriority, dfnPriority, firstEncoding,
+                    downloadDanmaku, downloadDanmakuFormats, plan.SavePathFormat, fetchedAid, apiType, relatedTask, subtitleSession)),
                 vInfo.PagesInfo, archiveVariant: GetArchiveVariant(myOption));
         }
         finally
         {
             if (NeedsMuxer(myOption) && !myOption.SkipCover)
                 DeleteLeftoverCovers(plan.Pages, myOption.RestrictedOutputRoot);
+        }
+    }
+
+    private static async Task<List<SkipSegment>> FindSkipSegmentsAsync(MyOption option, Page page, bool onlyPage)
+    {
+        if (string.IsNullOrEmpty(option.SponsorServer) || string.IsNullOrEmpty(page.aid)) return [];
+        try
+        {
+            var byCid = await SponsorSegments.FetchAsync(option.SponsorServer, page.bvid, SponsorSegments.Split(option.SponsorCategories));
+            return SponsorSegments.ForPage(byCid, page, onlyPage);
+        }
+        catch (Exception e) when (e is not OperationCanceledException || e is TaskCanceledException)
+        {
+            LogWarn($"空降助手查询失败，跳过片段处理：{ErrorText.Describe(e)}");
+            return [];
+        }
+    }
+
+    internal static async Task<DownloadPageOutcome> ObservePageAsync(DownloadTask? task, Page page,
+        Func<Task<DownloadPageOutcome>> download)
+    {
+        if (task is null) return await download();
+        task.ReportProgress(0);
+        task.PageStarted?.Invoke(page);
+        try
+        {
+            var outcome = await download();
+            task.PageFinished?.Invoke(page, outcome, null);
+            return outcome;
+        }
+        catch (Exception error)
+        {
+            task.PageFinished?.Invoke(page, DownloadPageOutcome.Failed, error);
+            throw;
         }
     }
 
@@ -804,6 +839,15 @@ partial class Program
             {
                 p.points = parsedResult.ExtraPoints;
             }
+            var sponsorAction = SponsorSegments.ParseAction(myOption.SponsorAction) ?? SponsorAction.None;
+            var skipSegments = sponsorAction is not (SponsorAction.Chapter or SponsorAction.Cut) ? [] : await FindSkipSegmentsAsync(myOption, p, vInfo.PagesInfo.Count == 1);
+            if (skipSegments.Count > 0 && sponsorAction == SponsorAction.Chapter)
+            {
+                Log($"空降助手：{SponsorSegments.Describe(skipSegments)}，写成章节");
+                p.points = SponsorSegments.MergeIntoChapters(p.points, skipSegments, p.dur);
+            }
+            var cutSegments = sponsorAction == SponsorAction.Cut ? skipSegments : [];
+            if (cutSegments.Count > 0) Log($"空降助手：{SponsorSegments.Describe(cutSegments)}，合并后剪掉");
 
             if (Config.DEBUG_LOG)
             {
@@ -827,14 +871,20 @@ partial class Program
                 bool useMp4box, bool isHevc)
             {
                 Log($"开始合并音视频{(subtitleInfo.Any() ? "和字幕" : "")}...");
-                var muxed = MediaOutput.Write(savePath, staged => BBDownTMuxer.MuxAV(useMp4box, videoPath, audioPath, audioMaterial, staged,
-                    desc,
-                    vInfo.Title,
-                    p.ownerName ?? "",
-                    multiPage ? p.title : "",
-                    GetCoverForMux(myOption, coverPath),
-                    myOption.Language,
-                    subtitleInfo, myOption.AudioOnly, myOption.VideoOnly, p.points, p.pubTime, myOption.SimplyMux, isHevc, myOption.RestrictedOutputRoot));
+                var muxed = MediaOutput.Write(savePath, staged =>
+                {
+                    var code = BBDownTMuxer.MuxAV(useMp4box, videoPath, audioPath, audioMaterial, staged,
+                        desc,
+                        vInfo.Title,
+                        p.ownerName ?? "",
+                        multiPage ? p.title : "",
+                        GetCoverForMux(myOption, coverPath),
+                        myOption.Language,
+                        subtitleInfo, myOption.AudioOnly, myOption.VideoOnly, p.points, p.pubTime, myOption.SimplyMux, isHevc, myOption.RestrictedOutputRoot);
+                    if (code != 0 || cutSegments.Count == 0) return code;
+                    var kept = SponsorSegments.KeptRanges(cutSegments, p.dur);
+                    return BBDownTMuxer.CutSegments(staged, cutSegments, p.dur, SponsorSegments.ShiftChapters(p.points, kept));
+                });
                 if (!muxed)
                 {
                     LogError("合并失败");
@@ -875,7 +925,8 @@ partial class Program
 
                 //排序
                 parsedResult.VideoTracks = SortTracks(parsedResult.VideoTracks, dfnPriority, encodingPriority, myOption.VideoAscending, myOption.EncodingPriorityFirst);
-                parsedResult.AudioTracks = SortTracks(parsedResult.AudioTracks, encodingPriority, myOption.AudioAscending);
+                parsedResult.AudioTracks = PreferAudio(SortTracks(parsedResult.AudioTracks, encodingPriority, myOption.AudioAscending),
+                    myOption.PreferredAudioCodec, myOption.PreferredAudioBandwidth);
                 parsedResult.BackgroundAudioTracks = SortTracks(parsedResult.BackgroundAudioTracks, encodingPriority, myOption.AudioAscending);
                 foreach (var role in parsedResult.RoleAudioList)
                 {
@@ -963,17 +1014,31 @@ partial class Program
                         LogWarn($"检测到杜比视界清晰度且您的ffmpeg版本小于5.0,将使用mp4box混流...");
                         useMp4box = true;
                     }
-                    Log($"开始下载P{p.index}视频...");
-                    await DownloadTrackAsync(selectedVideo.baseUrl, videoPath, downloadConfig, video: true,
-                        resourceIdentity: GetTrackResumeIdentity(p, apiType, "video", video: selectedVideo));
+                }
+
+                var mainTracks = new List<Func<DownloadConfig, Task>>();
+                if (selectedVideo != null)
+                {
+                    var videoTrack = selectedVideo;
+                    mainTracks.Add(config =>
+                    {
+                        Log($"开始下载P{p.index}视频...");
+                        return DownloadTrackAsync(videoTrack.baseUrl, videoPath, config, video: true,
+                            resourceIdentity: GetTrackResumeIdentity(p, apiType, "video", video: videoTrack));
+                    });
                 }
 
                 if (selectedAudio != null)
                 {
-                    Log($"开始下载P{p.index}音频...");
-                    await DownloadTrackAsync(selectedAudio.baseUrl, audioPath, downloadConfig, video: false,
-                        resourceIdentity: GetTrackResumeIdentity(p, apiType, "audio", audio: selectedAudio, variant: actualAudioLanguage));
+                    var audioTrack = selectedAudio;
+                    mainTracks.Add(config =>
+                    {
+                        Log($"开始下载P{p.index}音频...");
+                        return DownloadTrackAsync(audioTrack.baseUrl, audioPath, config, video: false,
+                            resourceIdentity: GetTrackResumeIdentity(p, apiType, "audio", audio: audioTrack, variant: actualAudioLanguage));
+                    });
                 }
+                await DownloadTracksAsync(mainTracks, downloadConfig);
 
                 if (selectedBackgroundAudio != null)
                 {
@@ -1304,7 +1369,7 @@ partial class Program
                 .ToList();
     }
 
-    private static List<Audio> SortTracks(List<Audio> audioTracks, Dictionary<string, byte> encodingPriority, bool audioAscending)
+    internal static List<Audio> SortTracks(List<Audio> audioTracks, Dictionary<string, byte> encodingPriority, bool audioAscending)
     {
         return audioTracks
             .OrderBy(a => encodingPriority.GetValueOrDefault(a.shortCodecs, (byte)100))

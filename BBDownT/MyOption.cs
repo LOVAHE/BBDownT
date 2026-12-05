@@ -1,4 +1,6 @@
-﻿namespace BBDownT;
+﻿using System.Text.Json.Serialization;
+
+namespace BBDownT;
 
 internal class MyOption
 {
@@ -76,6 +78,11 @@ internal class MyOption
     public bool AddDfnSubfix { get; set; }
     public bool NoPaddingPageNum { get; set; }
     public bool BandwithAscending { get; set; }
+    [JsonIgnore] public string? SponsorServer { get; set; }
+    [JsonIgnore] public string? SponsorAction { get; set; }
+    [JsonIgnore] public string? SponsorCategories { get; set; }
+    internal string? PreferredAudioCodec { get; set; }
+    internal long PreferredAudioBandwidth { get; set; }
 
     internal MyOption ForBatchVideo(string url, string workDir)
     {

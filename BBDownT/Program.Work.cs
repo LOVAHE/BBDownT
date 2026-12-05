@@ -44,6 +44,19 @@ partial class Program
         await prepared.Download(relatedTask);
     }
 
+    internal static async Task<PreparedVideoDownload> PrepareInteractiveAsync(MyOption option)
+    {
+        ThrowIfInvalid(option);
+        if (BBDownTUtil.IsShortLinkUri(option.Url))
+        {
+            HTTPUtil.UserAgent = option.UserAgent;
+            var typedPage = BBDownTUtil.GetQueryString("p", option.Url.Split('#')[0]);
+            option.Url = BBDownTUtil.WithPageQuery(await BBDownTUtil.ResolveShortLinkAsync(option.Url), typedPage);
+            ThrowIfInvalid(option);
+        }
+        return await PrepareVideoAsync(option, null);
+    }
+
     private static void ThrowIfInvalid(MyOption option)
     {
         if (ValidateWorkOptions(option) is { } error) throw new ArgumentException(error);
