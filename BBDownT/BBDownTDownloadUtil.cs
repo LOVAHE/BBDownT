@@ -113,6 +113,7 @@ internal static class BBDownTDownloadUtil
         var remoteValidator = DownloadResumeValidator.FromResponse(response, sourceObjectHash is not null);
         var responseLength = response.Content.Headers.ContentLength;
         long totalLength;
+        var replacedWholeObject = false;
         if (response.StatusCode == HttpStatusCode.PartialContent)
         {
             responseLength = ValidatePartialContentRange(response.Content.Headers.ContentRange,
@@ -135,7 +136,9 @@ internal static class BBDownTDownloadUtil
         }
         else if (response.StatusCode == HttpStatusCode.OK)
         {
-            if (failOnRangeNotSupported && (requestedFrom > 0 || toPosition is not null))
+            replacedWholeObject = fromPosition == 0 && responseLength is { } fullLength
+                && (toPosition is null || toPosition == fullLength - 1);
+            if (failOnRangeNotSupported && (requestedFrom > 0 || toPosition is not null) && !replacedWholeObject)
             {
                 if (expectedResource is not null && expectedResource.Validator.KnownChanged(remoteValidator))
                     throw new InvalidDataException("远端资源版本已变化，请重新解析后重试");
@@ -152,7 +155,8 @@ internal static class BBDownTDownloadUtil
         {
             if (totalLength != expectedResource.TotalLength)
                 throw new InvalidDataException("分片响应与本次资源探测的长度不一致");
-            if (expectedResource.Validator.IsUsable && !expectedResource.Validator.Matches(remoteValidator))
+            if (expectedResource.Validator.IsUsable && !expectedResource.Validator.Matches(remoteValidator)
+                && !replacedWholeObject)
             {
                 if (string.IsNullOrEmpty(expectedResource.Validator.EntityTag) && !string.IsNullOrEmpty(remoteValidator.EntityTag))
                 {

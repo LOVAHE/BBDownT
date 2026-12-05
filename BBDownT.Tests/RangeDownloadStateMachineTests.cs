@@ -221,6 +221,92 @@ public class RangeDownloadStateMachineTests
     }
 
     [Theory]
+    [InlineData(11L, true)]
+    [InlineData(null, false)]
+    public async Task WholeObjectFromAnotherCdnVariant_IsAcceptedAsAFreshDownload(long? toPosition, bool failOnRangeNotSupported)
+    {
+        var path = Path.GetTempFileName();
+        var body = Enumerable.Range(1, 12).Select(value => (byte)value).ToArray();
+        try
+        {
+            using var client = CreateClient(request =>
+            {
+                Assert.Equal("\"entity-v1\"", request.Headers.IfRange?.EntityTag?.ToString());
+                return CreateResponse(HttpStatusCode.OK, body, entityTag: "\"entity-v2\"");
+            });
+
+            await BBDownTDownloadUtil.RangeDownloadToTmpAsync(
+                0, "https://example.test/media", path, 0, toPosition, failOnRangeNotSupported, client,
+                expectedResource: new(12, new("\"entity-v1\"", null)));
+
+            Assert.Equal(body, await File.ReadAllBytesAsync(path));
+            var state = await DownloadResumeState.LoadAsync(path + ".resume");
+            Assert.NotNull(state);
+            Assert.True(state.Complete);
+            Assert.Equal("\"entity-v2\"", state.Validator.EntityTag);
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".resume");
+        }
+    }
+
+    [Theory]
+    [InlineData(3L, true)]
+    [InlineData(null, false)]
+    public async Task InterruptedDownload_IsReplacedByAWholeObjectFromAnotherCdnVariant(long? toPosition, bool failOnRangeNotSupported)
+    {
+        var path = Path.GetTempFileName();
+        await File.WriteAllBytesAsync(path, [1, 2]);
+        await SavePartialState(path, 4, toPosition);
+        try
+        {
+            using var client = CreateClient(request =>
+            {
+                Assert.Equal(2, request.Headers.Range?.Ranges.Single().From);
+                Assert.Equal("\"entity-v1\"", request.Headers.IfRange?.EntityTag?.ToString());
+                return CreateResponse(HttpStatusCode.OK, [9, 8, 7, 6], entityTag: "\"entity-v2\"");
+            });
+
+            await BBDownTDownloadUtil.RangeDownloadToTmpAsync(
+                0, "https://example.test/media", path, 0, toPosition, failOnRangeNotSupported, client,
+                expectedResource: new(4, new("\"entity-v1\"", null)));
+
+            Assert.Equal(new byte[] { 9, 8, 7, 6 }, await File.ReadAllBytesAsync(path));
+            var state = await DownloadResumeState.LoadAsync(path + ".resume");
+            Assert.NotNull(state);
+            Assert.True(state.Complete);
+            Assert.Equal("\"entity-v2\"", state.Validator.EntityTag);
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".resume");
+        }
+    }
+
+    [Fact]
+    public async Task LeadingClipFromAnotherCdnVariant_IsStillAVersionChange()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            using var client = CreateClient(_ => CreateResponse(HttpStatusCode.OK, new byte[12], entityTag: "\"entity-v2\""));
+
+            await Assert.ThrowsAsync<InvalidDataException>(() =>
+                BBDownTDownloadUtil.RangeDownloadToTmpAsync(
+                    0, "https://example.test/media", path, 0, 5, true, client,
+                    expectedResource: new(12, new("\"entity-v1\"", null))));
+        }
+        finally
+        {
+            File.Delete(path);
+            File.Delete(path + ".resume");
+        }
+    }
+
+    [Theory]
     [InlineData(HttpStatusCode.PartialContent, 2, 2L, 3L, 4L, 0L, null, "与请求起点不一致")]
     [InlineData(HttpStatusCode.PartialContent, 2, 0L, 1L, 4L, 0L, null, "未到达资源末尾")]
     [InlineData(HttpStatusCode.PartialContent, 1, 10L, 10L, 20L, 10L, 11L, "未完整覆盖请求范围")]
@@ -266,12 +352,12 @@ public class RangeDownloadStateMachineTests
         }
     }
 
-    private static async Task SavePartialState(string path, long total)
+    private static async Task SavePartialState(string path, long total, long? toPosition = null)
     {
         const string url = "https://example.test/media";
         var bytes = await File.ReadAllBytesAsync(path);
         await new DownloadResumeState(DownloadResumeState.Scope(url, null), DownloadResumeState.SourceHash(url),
-            0, null, total, false, bytes.Length,
+            0, toPosition, total, false, bytes.Length,
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), new("\"entity-v1\"", null))
             .SaveAsync(path + ".resume");
     }
