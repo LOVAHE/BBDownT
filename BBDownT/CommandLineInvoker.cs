@@ -1,5 +1,6 @@
 ﻿using System;
 using System.CommandLine;
+using System.CommandLine.Help;
 using System.CommandLine.Parsing;
 using System.Linq;
 using System.Threading.Tasks;
@@ -276,6 +277,11 @@ internal static class CommandLineInvoker
         Debug.Recursive = true;
         rootCommand.Options.Add(ConfigFile);
         rootCommand.Options.Add(Debug);
+        foreach (var option in rootCommand.Options)
+        {
+            if (option is HelpOption) option.Description = "显示帮助";
+            else if (option is VersionOption) option.Description = "显示版本";
+        }
         rootCommand.SetAction(parseResult => action(MyOptionBinder.Bind(parseResult)));
 
         return rootCommand;
