@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.IO;
 using System.Runtime.ExceptionServices;
 using static BBDownT.Core.Logger;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core.Util;
 
@@ -246,7 +247,7 @@ public static partial class SubUtil
         using var document = JsonDocument.Parse(json);
         IntlBangumiWebApi.EnsureSuccess(document.RootElement);
         if (!document.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
-            throw new InvalidDataException("国际站字幕接口未返回有效数据");
+            throw new InvalidDataException(T("国际站字幕接口未返回有效数据", "The international subtitle API returned no valid data"));
         List<Subtitle> subtitles = [];
         foreach (var collection in new[] { "subtitles", "video_subtitle" })
         {
@@ -326,8 +327,8 @@ public static partial class SubUtil
             var payload = await GetWebBytesAsync(client, api, "application/octet-stream");
             if (payload.Length > 0 && payload[0] == (byte)'{')
             {
-                var refusal = BilibiliApi.GetError(Encoding.UTF8.GetString(payload), "获取字幕列表")
-                    ?? throw new InvalidDataException("字幕接口返回了无法识别的数据");
+                var refusal = BilibiliApi.GetError(Encoding.UTF8.GetString(payload), T("获取字幕列表", "Fetching subtitle list"))
+                    ?? throw new InvalidDataException(T("字幕接口返回了无法识别的数据", "The subtitle API returned unrecognized data"));
                 if (BilibiliApi.IsRateLimited(refusal.Code)) throw refusal;
                 LogDebug("{0}", refusal.Message);
                 return [];
@@ -358,8 +359,8 @@ public static partial class SubUtil
             {
                 if (round >= SubtitleRounds)
                     throw new SubtitleUnavailableException(
-                        $"获取字幕失败，已更换请求身份重试 {SubtitleRounds} 轮：{ErrorText.Describe(error)}", error);
-                LogWarn($"获取字幕失败（第 {round}/{SubtitleRounds} 轮）：{ErrorText.Describe(error)}，更换请求身份后重试...");
+                        UiText.T($"获取字幕失败，已更换请求身份重试 {SubtitleRounds} 轮：{ErrorText.Describe(error)}", $"Couldn't fetch subtitles after {SubtitleRounds} rounds with different request identities: {ErrorText.Describe(error)}"), error);
+                LogWarn(UiText.T($"获取字幕失败（第 {round}/{SubtitleRounds} 轮）：{ErrorText.Describe(error)}，更换请求身份后重试...", $"Couldn't fetch subtitles (round {round}/{SubtitleRounds}): {ErrorText.Describe(error)}. Retrying with a different request identity..."));
                 RotateRequestIdentity(url);
                 await delay(TimeSpan.FromSeconds(2 * round));
             }
@@ -389,7 +390,7 @@ public static partial class SubUtil
                 }
                 catch (FormatException ex)
                 {
-                    LogWarn($"字幕 {subtitle.lan} 的下载地址无法解析：{ex.Message}");
+                    LogWarn(T($"字幕 {subtitle.lan} 的下载地址无法解析：{ex.Message}", $"Couldn't resolve the download URL for subtitle {subtitle.lan}: {ex.Message}"));
                     continue;
                 }
                 if (!IsUsableSubtitle(subtitle))
@@ -480,10 +481,10 @@ public static partial class SubUtil
         {
             if (NetworkRetry.IsTransient(firstError)) ExceptionDispatchInfo.Throw(firstError);
             if (secondError is not null && NetworkRetry.IsTransient(secondError)) ExceptionDispatchInfo.Throw(secondError);
-            throw new SubtitleUnavailableException($"获取国际站字幕列表失败：{ErrorText.Describe(firstError)}", firstError);
+            throw new SubtitleUnavailableException(T($"获取国际站字幕列表失败：{ErrorText.Describe(firstError)}", $"Couldn't fetch the international subtitle list: {ErrorText.Describe(firstError)}"), firstError);
         }
         if (secondError is not null)
-            LogWarn($"国际站备用字幕接口请求失败：{ErrorText.Describe(secondError)}");
+            LogWarn(T($"国际站备用字幕接口请求失败：{ErrorText.Describe(secondError)}", $"The international fallback subtitle API failed: {ErrorText.Describe(secondError)}"));
         return MergeSubtitleSources([first, second], aid, cid);
     }
 
@@ -496,7 +497,7 @@ public static partial class SubUtil
         }
         catch (Exception error) when (error is not IntlApiException)
         {
-            LogDebug("国际字幕接口{0}失败: {1}", api, error.Message);
+            LogDebug(T("国际字幕接口{0}失败: {1}", "International subtitle API {0} failed: {1}"), api, error.Message);
             return (null, error);
         }
     }
@@ -509,7 +510,7 @@ public static partial class SubUtil
         var source = await GetSubtitlesFromWebApiAsync(aid, cid, client, delay);
         var subtitles = MergeSubtitleSources([source], aid, cid);
         if (subtitles.Count == 0)
-            LogWarn("未找到可用字幕，可能需要登录或该视频没有字幕");
+            LogWarn(T("未找到可用字幕，可能需要登录或该视频没有字幕", "No subtitles found. You may need to log in, or the video has none"));
         return subtitles;
     }
 
@@ -524,7 +525,7 @@ public static partial class SubUtil
             }
             catch (Exception error)
             {
-                throw new SubtitleUnavailableException($"解析字幕失败：{ErrorText.Describe(error)}", error);
+                throw new SubtitleUnavailableException(T($"解析字幕失败：{ErrorText.Describe(error)}", $"Couldn't parse subtitles: {ErrorText.Describe(error)}"), error);
             }
         }
         await File.WriteAllTextAsync(path, content, Encoding.UTF8);

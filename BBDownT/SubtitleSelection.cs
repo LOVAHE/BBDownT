@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
 using static BBDownT.Core.Entity.Entity;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -11,11 +12,13 @@ internal static class SubtitleSelection
 {
     internal static string? ValidateLanguage(string? value) => value is null
         || value.Split(',').All(code => Regex.IsMatch(code.Trim(), @"^[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*$"))
-        ? null : "字幕语言无效，请输入逗号分隔的语言代码，如 zh,en 或 zh-Hans。";
+        ? null : T("字幕语言无效，请输入逗号分隔的语言代码，如 zh,en 或 zh-Hans。",
+            "Invalid subtitle language. Use comma-separated language codes, e.g. zh,en or zh-Hans.");
 
     internal static string? ValidatePolicy(string? value) => value is null
         || value.Trim().ToLowerInvariant() is "exclude" or "include" or "prefer-human" or "only"
-        ? null : "字幕AI策略无效，可选 exclude/include/prefer-human/only。";
+        ? null : T("字幕AI策略无效，可选 exclude/include/prefer-human/only。",
+            "Invalid AI subtitle policy. Choose exclude, include, prefer-human or only.");
 
     internal static string? ValidateOptions(MyOption option) =>
         ValidateLanguage(option.SubtitleLanguage) ?? ValidatePolicy(option.AiSubtitlePolicy);
@@ -76,21 +79,23 @@ internal static class SubtitleSelection
         if (option.OnlyShowInfo || option.Interactive)
         {
             var displayed = option.OnlyShowInfo ? subtitles : reusedChoice ? selected : candidates;
-            output.WriteLine($"字幕: 发现 {subtitles.Count} 条，符合筛选 {selected.Count} 条");
+            output.WriteLine(T($"字幕: 发现 {subtitles.Count} 条，符合筛选 {selected.Count} 条",
+                $"Subtitles: {subtitles.Count} found, {selected.Count} match the filters"));
             for (var i = 0; i < displayed.Count; i++)
             {
                 var s = displayed[i];
-                var kind = s.IsAi ? (s.aiType == 1 ? "AI翻译" : "AI") : s.type == 0 ? "普通(CC)" : "来源未知";
-                output.WriteLine($"  {i + 1}. {s.lan} | {s.lanDoc ?? s.lan} | {kind} | {OutputFormat(s).ToUpperInvariant()} | {(selected.Contains(s) ? "已选" : "未选")}");
+                var kind = s.IsAi ? (s.aiType == 1 ? T("AI翻译", "AI translated") : "AI") : s.type == 0 ? T("普通(CC)", "Regular (CC)") : T("来源未知", "Unknown source");
+                output.WriteLine($"  {i + 1}. {s.lan} | {s.lanDoc ?? s.lan} | {kind} | {OutputFormat(s).ToUpperInvariant()} | {(selected.Contains(s) ? T("已选", "selected") : T("未选", "not selected"))}");
             }
         }
-        if (subtitles.Count == 0) output.WriteLine("未获取到可用字幕。");
-        else if (selected.Count == 0) output.WriteLine("没有符合语言、AI策略和格式的字幕。");
+        if (subtitles.Count == 0) output.WriteLine(T("未获取到可用字幕。", "No subtitles available."));
+        else if (selected.Count == 0) output.WriteLine(T("没有符合语言、AI策略和格式的字幕。", "No subtitles match the language, AI policy and format filters."));
         if (reusedChoice || !option.Interactive || option.OnlyShowInfo || selected.Count == 0) return selected;
 
         while (true)
         {
-            output.Write("请选择字幕(1起始，逗号/范围/ALL，NONE跳过，回车保留以上选择): ");
+            output.Write(T("请选择字幕(1起始，逗号/范围/ALL，NONE跳过，回车保留以上选择): ",
+                "Choose subtitles (1-based; commas, ranges or ALL; NONE to skip; Enter keeps the selection above): "));
             var answer = input.ReadLine();
             if (string.IsNullOrWhiteSpace(answer))
             {
@@ -112,7 +117,8 @@ internal static class SubtitleSelection
             }
             catch (ArgumentException)
             {
-                output.WriteLine($"字幕序号无效，请输入 1-{candidates.Count}、范围、ALL 或 NONE。");
+                output.WriteLine(T($"字幕序号无效，请输入 1-{candidates.Count}、范围、ALL 或 NONE。",
+                    $"Invalid subtitle number. Enter 1-{candidates.Count}, a range, ALL or NONE."));
             }
         }
     }
@@ -134,7 +140,7 @@ internal static class SubtitleSelection
             if (preferences is null) return false;
             if (preferences.Count == 0)
             {
-                output.WriteLine("沿用此前字幕选择：跳过字幕。");
+                output.WriteLine(T("沿用此前字幕选择：跳过字幕。", "Reusing the previous subtitle choice: skipping subtitles."));
                 return true;
             }
             foreach (var preference in preferences)
@@ -154,21 +160,25 @@ internal static class SubtitleSelection
                     if (logicalTracks == 1) matches = missingLabelMatches;
                     else if (logicalTracks > 1)
                     {
-                        output.WriteLine("字幕来源标签缺失且存在多条同语字幕，无法确定此前选择，请重新选择。");
+                        output.WriteLine(T("字幕来源标签缺失且存在多条同语字幕，无法确定此前选择，请重新选择。",
+                            "Subtitle source labels are missing and several tracks share this language, so the previous choice is ambiguous. Please choose again."));
                         selected = [];
                         return false;
                     }
                 }
                 if (!preference.AllMatches && matches.Count > preference.Count)
                 {
-                    output.WriteLine("同语言、来源和格式存在多条字幕，无法确定此前选择，请重新选择。");
+                    output.WriteLine(T("同语言、来源和格式存在多条字幕，无法确定此前选择，请重新选择。",
+                        "Several subtitles share the same language, source and format, so the previous choice is ambiguous. Please choose again."));
                     selected = [];
                     return false;
                 }
                 if (matches.Count == 0)
-                    output.WriteLine($"未找到此前选择的字幕：{preference.Source.Language}，来源或格式不匹配。");
+                    output.WriteLine(T($"未找到此前选择的字幕：{preference.Source.Language}，来源或格式不匹配。",
+                        $"Previously chosen subtitles not found: {preference.Source.Language} (source or format doesn't match)."));
                 else if (!preference.AllMatches && matches.Count < preference.Count)
-                    output.WriteLine($"仅找到此前选择的部分字幕：{preference.Source.Language}，请检查字幕来源和格式。");
+                    output.WriteLine(T($"仅找到此前选择的部分字幕：{preference.Source.Language}，请检查字幕来源和格式。",
+                        $"Only some of the previously chosen subtitles were found: {preference.Source.Language}. Check the subtitle source and format."));
                 foreach (var match in matches) if (!selected.Contains(match)) selected.Add(match);
             }
             return true;

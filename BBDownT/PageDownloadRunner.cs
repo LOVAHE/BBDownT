@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using BBDownT.Core.Util;
 using static BBDownT.Core.Entity.Entity;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -40,14 +41,14 @@ internal sealed class PageDownloadRunner(
                 || (archiveVariant.Length == 0 && legacySinglePageAids.Contains(page.DownloadId) && isArchived(page.DownloadId)));
             if (!archived && startedDownloads > 0 && delaySeconds > 0)
             {
-                log($"停顿{delaySeconds}秒...");
+                log(T($"停顿{delaySeconds}秒...", $"Waiting {delaySeconds}s..."));
                 await delayMilliseconds(delaySeconds * 1000, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
             }
-            log($"开始解析P{page.index}: {page.DownloadId}... ({position + 1} of {pages.Count})");
+            log(T($"开始解析P{page.index}: {page.DownloadId}... ({position + 1} of {pages.Count})", $"Parsing P{page.index}: {page.DownloadId}... ({position + 1} of {pages.Count})"));
             if (archived)
             {
-                log($"P{page.index}已下载过, 跳过下载...");
+                log(T($"P{page.index}已下载过, 跳过下载...", $"P{page.index} is in the download archive, skipping..."));
                 continue;
             }
 
@@ -57,7 +58,7 @@ internal sealed class PageDownloadRunner(
             {
                 outcome = await downloadPage(page);
                 if (!outcome.IsSuccessful())
-                    throw new InvalidOperationException("下载未完成");
+                    throw new InvalidOperationException(T("下载未完成", "Download didn't finish"));
             }
             catch (Exception error) when (!cancellationToken.IsCancellationRequested
                 && !MustStopBatch(error))
@@ -66,10 +67,11 @@ internal sealed class PageDownloadRunner(
                 consecutiveNetworkFailures = PageDownloadRetry.IsNetworkFailure(error) ? consecutiveNetworkFailures + 1 : 0;
                 if (consecutiveNetworkFailures >= MaxConsecutiveNetworkFailures && position < pages.Count - 1)
                 {
-                    log($"P{page.index} 下载失败：{ErrorText.Describe(error)}；连续 {consecutiveNetworkFailures} 个分P因网络错误失败，停止处理剩余分P。");
+                    log(T($"P{page.index} 下载失败：{ErrorText.Describe(error)}；连续 {consecutiveNetworkFailures} 个分P因网络错误失败，停止处理剩余分P。",
+                        $"P{page.index} failed: {ErrorText.Describe(error)}. {consecutiveNetworkFailures} parts in a row failed with network errors; stopping the remaining parts."));
                     throw new PageDownloadBatchException(failures, pages.Count - position - 1);
                 }
-                log($"P{page.index} 下载失败：{ErrorText.Describe(error)}；继续处理其余分P。");
+                log(T($"P{page.index} 下载失败：{ErrorText.Describe(error)}；继续处理其余分P。", $"P{page.index} failed: {ErrorText.Describe(error)}. Continuing with the remaining parts."));
                 continue;
             }
             catch (Exception error) when (failures.Count > 0 && !cancellationToken.IsCancellationRequested
@@ -77,8 +79,9 @@ internal sealed class PageDownloadRunner(
             {
                 failures.Add((page.index, error));
                 var remaining = pages.Count - position - 1;
-                log($"P{page.index} 下载失败：{ErrorText.Describe(error)}" + (remaining > 0 ? "；停止处理剩余分P。" : ""));
-                throw new PageDownloadBatchException(failures, remaining, "字幕获取失败");
+                log(T($"P{page.index} 下载失败：{ErrorText.Describe(error)}", $"P{page.index} failed: {ErrorText.Describe(error)}")
+                    + (remaining > 0 ? T("；停止处理剩余分P。", ". Stopping the remaining parts.") : ""));
+                throw new PageDownloadBatchException(failures, remaining, T("字幕获取失败", "subtitles couldn't be fetched"));
             }
 
             consecutiveNetworkFailures = 0;
@@ -87,7 +90,7 @@ internal sealed class PageDownloadRunner(
         }
 
         if (failures.Count > 0) throw new PageDownloadBatchException(failures);
-        log("任务完成");
+        log(T("任务完成", "Done"));
     }
 
     private static bool MustStopBatch(Exception error)

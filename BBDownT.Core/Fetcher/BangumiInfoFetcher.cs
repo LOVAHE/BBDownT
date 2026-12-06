@@ -2,6 +2,7 @@
 using BBDownT.Core.Util;
 using System.Text.Json;
 using static BBDownT.Core.Util.HTTPUtil;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core.Fetcher;
 
@@ -15,7 +16,7 @@ public class BangumiInfoFetcher : IFetcher
         string api = $"https://{Config.EPHOST}/pgc/view/web/season?ep_id={id}";
         string json = await fetch(api);
         using var infoJson = JsonDocument.Parse(json);
-        var result = BilibiliApi.ReadPayload(infoJson.RootElement, "获取番剧信息", "result");
+        var result = BilibiliApi.ReadPayload(infoJson.RootElement, T("获取番剧信息", "Fetching bangumi info"), "result");
         string cover = result.GetProperty("cover").ToString();
         string title = result.GetProperty("title").ToString();
         string desc = result.GetProperty("evaluate").ToString();
@@ -41,7 +42,7 @@ public class BangumiInfoFetcher : IFetcher
         }
 
         var (pagesInfo, index) = BangumiPageMapper.Map(pages, id, allowMissingPublicationTime: false);
-        if (pagesInfo.Count == 0) throw new InvalidDataException("该番剧没有可下载的分集");
+        if (pagesInfo.Count == 0) throw new InvalidDataException(T("该番剧没有可下载的分集", "This bangumi has no downloadable episodes"));
         var info = new VInfo
         {
             Title = title.Trim(),

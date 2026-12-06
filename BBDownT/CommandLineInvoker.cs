@@ -4,42 +4,44 @@ using System.CommandLine.Help;
 using System.CommandLine.Parsing;
 using System.Linq;
 using System.Threading.Tasks;
+using BBDownT.Core;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
 internal static class CommandLineInvoker
 {
-    private static readonly Argument<string> Url = new("url") { Description = "视频地址 或 av|bv|BV|ep|ss" };
-    private static readonly Option<bool> UseTvApi = Create<bool>(["--use-tv-api", "-tv"], "使用TV端解析模式");
-    private static readonly Option<bool> UseAppApi = Create<bool>(["--use-app-api", "-app"], "使用APP端解析模式");
-    private static readonly Option<bool> UseIntlApi = Create<bool>(["--use-intl-api", "-intl"], "使用国际版(东南亚视频)解析模式");
-    private static readonly Option<bool> UseMP4box = Create<bool>(["--use-mp4box"], "使用MP4Box来混流");
-    private static readonly Option<string> EncodingPriority = Create<string>(["--encoding-priority", "-e"], "视频及音频编码的选择优先级, 用逗号分割 例: \"hevc,av1,avc,flac,eac3,m4a\"；与 -q 同时使用时越靠前越优先");
-    private static readonly Option<string> DfnPriority = Create<string>(["--dfn-priority", "-q"], "画质优先级,用逗号分隔 例: \"8K 超高清, 1080P 高码率, HDR 真彩, 杜比视界\"；与 -e 同时使用时越靠前越优先");
-    private static readonly Option<bool> OnlyShowInfo = Create<bool>(["--only-show-info", "-info"], "仅解析音视频和字幕信息，不下载；配合 --sub-only 仅列出字幕");
-    private static readonly Option<bool> HideStreams = Create<bool>(["--hide-streams", "-hs"], "不要显示所有可用音视频流");
-    private static readonly Option<bool> Interactive = Create<bool>(["--interactive", "-ia"], "交互式选择音视频和字幕；字幕支持多选");
-    private static readonly Option<bool> ShowAll = Create<bool>(["--show-all"], "展示所有分P标题");
-    private static readonly Option<bool> UseAria2c = Create<bool>(["--use-aria2c", "-aria2"], "调用aria2c进行下载(你需要自行准备好二进制可执行文件)");
-    private static readonly Option<string> Aria2cArgs = Create<string>(["--aria2c-args"], "调用aria2c的附加参数(默认参数包含\"-x16 -s16 -j16 -k 5M\", 使用时注意字符串转义)");
-    private static readonly Option<bool> MultiThread = Create<bool>(["--multi-thread", "-mt"], "使用多线程下载(默认开启)");
-    private static readonly Option<string> SelectPage = Create<string>(["--select-page", "-p"], "选择指定分p或分p范围: (-p 8 或 -p 1,2 或 -p 3-5 或 -p ALL 或 -p LAST 或 -p 3,5,LATEST)");
-    private static readonly Option<bool> SimplyMux = Create<bool>(["--simply-mux"], "精简混流，不增加描述、作者等信息");
-    private static readonly Option<bool> AudioOnly = Create<bool>(["--audio-only"], "仅下载音频；与 --video-only 同时使用时下载两条独立主流并跳过混流，源不支持时失败");
-    private static readonly Option<bool> VideoOnly = Create<bool>(["--video-only"], "仅下载视频；与 --audio-only 同时使用时下载两条独立主流并跳过混流，源不支持时失败");
-    private static readonly Option<bool> DanmakuOnly = Create<bool>(["--danmaku-only"], "仅下载弹幕");
-    private static readonly Option<bool> CoverOnly = Create<bool>(["--cover-only"], "仅下载封面");
-    private static readonly Option<bool> SubOnly = Create<bool>(["--sub-only"], "仅下载字幕");
-    internal static readonly Option<bool> Debug = Create<bool>(["--debug"], "输出调试日志");
-    private static readonly Option<bool> SkipMux = Create<bool>(["--skip-mux"], "跳过混流步骤");
-    private static readonly Option<bool> SkipSubtitle = Create<bool>(["--skip-subtitle"], "跳过字幕下载");
-    private static readonly Option<bool> SkipCover = Create<bool>(["--skip-cover"], "跳过封面下载");
-    private static readonly Option<bool> ForceHttp = Create<bool>(["--force-http"], "下载音视频时强制使用HTTP协议替换HTTPS（国内模式默认开启，国际模式默认关闭）");
-    private static readonly Option<bool> DownloadDanmaku = Create<bool>(["--download-danmaku", "-dd"], "下载弹幕");
-    private static readonly Option<string> DownloadDanmakuFormats = Create<string>(["--download-danmaku-formats", "-ddf"], $"指定需下载的弹幕格式, 用逗号分隔, 可选 {string.Join('/', BBDownTDanmakuFormatInfo.AllFormatNames)}, 默认: \"{string.Join(',', BBDownTDanmakuFormatInfo.DefaultFormatsNames)}\"");
-    private static readonly Option<bool> SkipAi = Create<bool>(["--skip-ai"], description: "跳过AI字幕下载(默认开启)");
-    private static readonly Option<string> SubtitleLanguage = Create<string>(["--subtitle-language"], "筛选字幕语言，逗号分隔；zh/en 匹配语言族，zh-Hans/ai-zh 精确匹配");
-    private static readonly Option<string> AiSubtitlePolicy = Create<string>(["--ai-subtitle-policy"], "字幕AI策略: exclude/include/prefer-human/only；显式指定时优先于 --skip-ai");
+    private static readonly Argument<string> Url = new("url") { Description = T("视频地址 或 av|bv|BV|ep|ss", "Video URL, or an av|bv|BV|ep|ss ID") };
+    private static readonly Option<bool> UseTvApi = Create<bool>(["--use-tv-api", "-tv"], T("使用TV端解析模式", "Use the TV API"));
+    private static readonly Option<bool> UseAppApi = Create<bool>(["--use-app-api", "-app"], T("使用APP端解析模式", "Use the app API"));
+    private static readonly Option<bool> UseIntlApi = Create<bool>(["--use-intl-api", "-intl"], T("使用国际版(东南亚视频)解析模式", "Use the international (Bstation) API for Southeast Asian videos"));
+    private static readonly Option<bool> UseMP4box = Create<bool>(["--use-mp4box"], T("使用MP4Box来混流", "Mux with MP4Box"));
+    private static readonly Option<string> EncodingPriority = Create<string>(["--encoding-priority", "-e"], T("视频及音频编码的选择优先级, 用逗号分割 例: \"hevc,av1,avc,flac,eac3,m4a\"；与 -q 同时使用时越靠前越优先", "Video and audio codec priority, comma-separated, e.g. \"hevc,av1,avc,flac,eac3,m4a\"; with -q, whichever option comes first takes precedence"));
+    private static readonly Option<string> DfnPriority = Create<string>(["--dfn-priority", "-q"], T("画质优先级,用逗号分隔 例: \"8K 超高清, 1080P 高码率, HDR 真彩, 杜比视界\"；与 -e 同时使用时越靠前越优先", "Quality priority, comma-separated, e.g. \"8K, 1080P+, HDR, Dolby Vision\" (Chinese names also work); with -e, whichever option comes first takes precedence"));
+    private static readonly Option<bool> OnlyShowInfo = Create<bool>(["--only-show-info", "-info"], T("仅解析音视频和字幕信息，不下载；配合 --sub-only 仅列出字幕", "Show stream and subtitle info without downloading; with --sub-only, list subtitles only"));
+    private static readonly Option<bool> HideStreams = Create<bool>(["--hide-streams", "-hs"], T("不要显示所有可用音视频流", "Don't list all available streams"));
+    private static readonly Option<bool> Interactive = Create<bool>(["--interactive", "-ia"], T("交互式选择音视频和字幕；字幕支持多选", "Pick streams and subtitles interactively; multiple subtitles can be selected"));
+    private static readonly Option<bool> ShowAll = Create<bool>(["--show-all"], T("展示所有分P标题", "Show all part titles"));
+    private static readonly Option<bool> UseAria2c = Create<bool>(["--use-aria2c", "-aria2"], T("调用aria2c进行下载(你需要自行准备好二进制可执行文件)", "Download with aria2c (bring your own binary)"));
+    private static readonly Option<string> Aria2cArgs = Create<string>(["--aria2c-args"], T("调用aria2c的附加参数(默认参数包含\"-x16 -s16 -j16 -k 5M\", 使用时注意字符串转义)", "Extra aria2c arguments (defaults include \"-x16 -s16 -j16 -k 5M\"; mind the quoting)"));
+    private static readonly Option<bool> MultiThread = Create<bool>(["--multi-thread", "-mt"], T("使用多线程下载(默认开启)", "Download with multiple threads (on by default)"));
+    private static readonly Option<string> SelectPage = Create<string>(["--select-page", "-p"], T("选择指定分p或分p范围: (-p 8 或 -p 1,2 或 -p 3-5 或 -p ALL 或 -p LAST 或 -p 3,5,LATEST)", "Select parts or a range of parts: (-p 8, -p 1,2, -p 3-5, -p ALL, -p LAST or -p 3,5,LATEST)"));
+    private static readonly Option<bool> SimplyMux = Create<bool>(["--simply-mux"], T("精简混流，不增加描述、作者等信息", "Mux without description, author and other metadata"));
+    private static readonly Option<bool> AudioOnly = Create<bool>(["--audio-only"], T("仅下载音频；与 --video-only 同时使用时下载两条独立主流并跳过混流，源不支持时失败", "Download audio only; with --video-only, save both main streams separately without muxing (fails if the source doesn't support it)"));
+    private static readonly Option<bool> VideoOnly = Create<bool>(["--video-only"], T("仅下载视频；与 --audio-only 同时使用时下载两条独立主流并跳过混流，源不支持时失败", "Download video only; with --audio-only, save both main streams separately without muxing (fails if the source doesn't support it)"));
+    private static readonly Option<bool> DanmakuOnly = Create<bool>(["--danmaku-only"], T("仅下载弹幕", "Download danmaku only"));
+    private static readonly Option<bool> CoverOnly = Create<bool>(["--cover-only"], T("仅下载封面", "Download the cover only"));
+    private static readonly Option<bool> SubOnly = Create<bool>(["--sub-only"], T("仅下载字幕", "Download subtitles only"));
+    internal static readonly Option<bool> Debug = Create<bool>(["--debug"], T("输出调试日志", "Print debug logs"));
+    private static readonly Option<bool> SkipMux = Create<bool>(["--skip-mux"], T("跳过混流步骤", "Skip muxing"));
+    private static readonly Option<bool> SkipSubtitle = Create<bool>(["--skip-subtitle"], T("跳过字幕下载", "Skip subtitles"));
+    private static readonly Option<bool> SkipCover = Create<bool>(["--skip-cover"], T("跳过封面下载", "Skip the cover"));
+    private static readonly Option<bool> ForceHttp = Create<bool>(["--force-http"], T("下载音视频时强制使用HTTP协议替换HTTPS（国内模式默认开启，国际模式默认关闭）", "Force HTTP instead of HTTPS for audio and video (on by default for mainland, off for international)"));
+    private static readonly Option<bool> DownloadDanmaku = Create<bool>(["--download-danmaku", "-dd"], T("下载弹幕", "Download danmaku"));
+    private static readonly Option<string> DownloadDanmakuFormats = Create<string>(["--download-danmaku-formats", "-ddf"], T($"指定需下载的弹幕格式, 用逗号分隔, 可选 {string.Join('/', BBDownTDanmakuFormatInfo.AllFormatNames)}, 默认: \"{string.Join(',', BBDownTDanmakuFormatInfo.DefaultFormatsNames)}\"", $"Danmaku formats to download, comma-separated: {string.Join('/', BBDownTDanmakuFormatInfo.AllFormatNames)}; default: \"{string.Join(',', BBDownTDanmakuFormatInfo.DefaultFormatsNames)}\""));
+    private static readonly Option<bool> SkipAi = Create<bool>(["--skip-ai"], description: T("跳过AI字幕下载(默认开启)", "Skip AI subtitles (on by default)"));
+    private static readonly Option<string> SubtitleLanguage = Create<string>(["--subtitle-language"], T("筛选字幕语言，逗号分隔；zh/en 匹配语言族，zh-Hans/ai-zh 精确匹配", "Filter subtitle languages, comma-separated; zh/en match a language family, zh-Hans/ai-zh match exactly"));
+    private static readonly Option<string> AiSubtitlePolicy = Create<string>(["--ai-subtitle-policy"], T("字幕AI策略: exclude/include/prefer-human/only；显式指定时优先于 --skip-ai", "AI subtitle policy: exclude/include/prefer-human/only; overrides --skip-ai when set"));
 
     static CommandLineInvoker()
     {
@@ -49,29 +51,31 @@ internal static class CommandLineInvoker
         AddValidator(SponsorServer, SponsorSegments.ValidateServer);
         AddValidator(SponsorAction, SponsorSegments.ValidateAction);
         AddValidator(SponsorCategories, SponsorSegments.ValidateCategories);
+        AddValidator(UiLang, UiText.Validate);
     }
-    private static readonly Option<string> SponsorServer = Create<string>(["--sponsor-server"], "空降助手兼容服务器地址；设置后会查询视频里的恰饭等片段");
-    private static readonly Option<string> SponsorAction = Create<string>(["--sponsor-action"], "查到片段后的处理方式：ask 每次询问（仅交互界面），chapter 写成章节，cut 直接剪掉，none 不处理；交互界面默认 ask，命令行默认不处理");
-    private static readonly Option<string> SponsorCategories = Create<string>(["--sponsor-categories"], $"要处理的片段类型，逗号分隔，默认 {SponsorSegments.DefaultCategories}；可选 sponsor,selfpromo,interaction,intro,outro,preview,filler,music_offtopic,padding");
-    private static readonly Option<bool> VideoAscending = Create<bool>(["--video-ascending"], "视频升序(最小体积优先)");
-    private static readonly Option<bool> AudioAscending = Create<bool>(["--audio-ascending"], "音频升序(最小体积优先)");
-    private static readonly Option<bool> AllowPcdn = Create<bool>(["--allow-pcdn"], "不替换PCDN域名, 仅在正常情况与--upos-host均无法下载时使用");
-    private static readonly Option<string> Language = Create<string>(["--language"], "设置混流的音频语言(代码), 如chi, jpn等");
-    private static readonly Option<string> AudioLanguage = Create<string>(["--audio-language"], "选择配音语言，精确匹配 -info 列出的代码；仅默认WEB/DASH模式，输出文件附加语言后缀");
-    private static readonly Option<string> UserAgent = Create<string>(["--user-agent", "-ua"], "指定user-agent；登录态默认使用持久化浏览器配置，匿名默认使用随机user-agent");
-    private static readonly Option<string> Cookie = Create<string>(["--cookie", "-c"], "设置字符串cookie用以下载网页接口的会员内容");
-    private static readonly Option<string> AccessToken = Create<string>(["--access-token", "-token"], "设置access_token用以下载TV/APP接口的会员内容");
-    private static readonly Option<string> WorkDir = Create<string>(["--work-dir"], "设置程序的工作目录");
-    private static readonly Option<string> FFmpegPath = Create<string>(["--ffmpeg-path"], "设置ffmpeg的路径");
-    private static readonly Option<string> Mp4boxPath = Create<string>(["--mp4box-path"], "设置mp4box的路径");
-    private static readonly Option<string> Aria2cPath = Create<string>(["--aria2c-path"], "设置aria2c的路径");
-    private static readonly Option<string> UposHost = Create<string>(["--upos-host"], "自定义upos服务器");
-    private static readonly Option<bool> ForceReplaceHost = Create<bool>(["--force-replace-host"], "强制替换下载服务器host(默认开启)");
-    private static readonly Option<bool> SaveArchivesToFile = Create<bool>(["--save-archives-to-file"], "按视频和分P记录下载结果，用于后续跳过已完成的分P");
-    private static readonly Option<string> DelayPerPage = Create<string>(["--delay-per-page"], "设置下载合集分P之间的下载间隔时间(单位: 秒, 默认无间隔)");
-    private static readonly Option<bool> DownloadAll = Create<bool>(["--download-all"], "导出UP主空间TXT清单后，按清单逐条下载全部投稿");
-    private static readonly Option<int> DelayPerVideo = Create<int>(["--delay-per-video"], "批量下载时视频之间的间隔秒数，默认10，0为不等待");
-    private static readonly Option<string> FilePattern = Create<string>(["--file-pattern", "-F"], 
+    private static readonly Option<string> SponsorServer = Create<string>(["--sponsor-server"], T("空降助手兼容服务器地址；设置后会查询视频里的恰饭等片段", "SponsorBlock-compatible server URL; when set, sponsor and similar segments are looked up"));
+    private static readonly Option<string> SponsorAction = Create<string>(["--sponsor-action"], T("查到片段后的处理方式：ask 每次询问（仅交互界面），chapter 写成章节，cut 直接剪掉，none 不处理；交互界面默认 ask，命令行默认不处理", "What to do with found segments: ask (prompt each time, interactive UI only), chapter (write as chapters), cut (remove them), none (leave them); defaults to ask in the interactive UI and none on the command line"));
+    private static readonly Option<string> SponsorCategories = Create<string>(["--sponsor-categories"], T($"要处理的片段类型，逗号分隔，默认 {SponsorSegments.DefaultCategories}；可选 sponsor,selfpromo,interaction,intro,outro,preview,filler,music_offtopic,padding", $"Segment categories to handle, comma-separated; default {SponsorSegments.DefaultCategories}; available: sponsor,selfpromo,interaction,intro,outro,preview,filler,music_offtopic,padding"));
+    private static readonly Option<string> UiLang = Create<string>(["--ui-lang"], T("界面语言：auto 跟随系统，zh 中文，en 英文", "Interface language: auto (follow system), zh, en"));
+    private static readonly Option<bool> VideoAscending = Create<bool>(["--video-ascending"], T("视频升序(最小体积优先)", "Sort video ascending (smallest first)"));
+    private static readonly Option<bool> AudioAscending = Create<bool>(["--audio-ascending"], T("音频升序(最小体积优先)", "Sort audio ascending (smallest first)"));
+    private static readonly Option<bool> AllowPcdn = Create<bool>(["--allow-pcdn"], T("不替换PCDN域名, 仅在正常情况与--upos-host均无法下载时使用", "Don't replace PCDN hosts; use only when neither the default nor --upos-host works"));
+    private static readonly Option<string> Language = Create<string>(["--language"], T("设置混流的音频语言(代码), 如chi, jpn等", "Audio language code for muxing, e.g. chi, jpn"));
+    private static readonly Option<string> AudioLanguage = Create<string>(["--audio-language"], T("选择配音语言，精确匹配 -info 列出的代码；仅默认WEB/DASH模式，输出文件附加语言后缀", "Pick a dubbing language by its exact code from -info; default WEB/DASH mode only; adds a language suffix to output files"));
+    private static readonly Option<string> UserAgent = Create<string>(["--user-agent", "-ua"], T("指定user-agent；登录态默认使用持久化浏览器配置，匿名默认使用随机user-agent", "Set the user agent; signed-in sessions default to the saved browser profile, anonymous ones to a random user agent"));
+    private static readonly Option<string> Cookie = Create<string>(["--cookie", "-c"], T("设置字符串cookie用以下载网页接口的会员内容", "Cookie string for downloading premium content via the web API"));
+    private static readonly Option<string> AccessToken = Create<string>(["--access-token", "-token"], T("设置access_token用以下载TV/APP接口的会员内容", "access_token for downloading premium content via the TV/app API"));
+    private static readonly Option<string> WorkDir = Create<string>(["--work-dir"], T("设置程序的工作目录", "Set the working directory"));
+    private static readonly Option<string> FFmpegPath = Create<string>(["--ffmpeg-path"], T("设置ffmpeg的路径", "Path to ffmpeg"));
+    private static readonly Option<string> Mp4boxPath = Create<string>(["--mp4box-path"], T("设置mp4box的路径", "Path to MP4Box"));
+    private static readonly Option<string> Aria2cPath = Create<string>(["--aria2c-path"], T("设置aria2c的路径", "Path to aria2c"));
+    private static readonly Option<string> UposHost = Create<string>(["--upos-host"], T("自定义upos服务器", "Custom upos server"));
+    private static readonly Option<bool> ForceReplaceHost = Create<bool>(["--force-replace-host"], T("强制替换下载服务器host(默认开启)", "Force replacing the download server host (on by default)"));
+    private static readonly Option<bool> SaveArchivesToFile = Create<bool>(["--save-archives-to-file"], T("按视频和分P记录下载结果，用于后续跳过已完成的分P", "Record results per video and part so finished parts are skipped next time"));
+    private static readonly Option<string> DelayPerPage = Create<string>(["--delay-per-page"], T("设置下载合集分P之间的下载间隔时间(单位: 秒, 默认无间隔)", "Delay between parts of a collection, in seconds (no delay by default)"));
+    private static readonly Option<bool> DownloadAll = Create<bool>(["--download-all"], T("导出UP主空间TXT清单后，按清单逐条下载全部投稿", "Export the uploader's uploads to a TXT list, then download every item on it"));
+    private static readonly Option<int> DelayPerVideo = Create<int>(["--delay-per-video"], T("批量下载时视频之间的间隔秒数，默认10，0为不等待", "Delay between videos in batch downloads, in seconds (default 10, 0 for none)"));
+    private static readonly Option<string> FilePattern = Create<string>(["--file-pattern", "-F"], T(
         $"使用内置变量自定义单P存储文件名:\r\n\r\n" + 
         $"<videoTitle>: 视频主标题\r\n" + 
         $"<pageNumber>: 视频分P序号\r\n" + 
@@ -93,20 +97,42 @@ internal static class CommandLineInvoker
         $"<publishDate>: 收藏夹/番剧/合集发布时间\r\n" + 
         $"<videoDate>: 视频发布时间(分p视频发布时间与<publishDate>相同)\r\n" + 
         $"<apiType>: API类型(TV/APP/INTL/WEB)\r\n\r\n" + 
-        $"默认为: {Program.SinglePageDefaultSavePath}\r\n");
-    private static readonly Option<string> MultiFilePattern = Create<string>(["--multi-file-pattern", "-M"], $"使用内置变量自定义多P存储文件名:\r\n\r\n默认为: {Program.MultiPageDefaultSavePath}\r\n");
-    private static readonly Option<string> Host = Create<string>(["--host"], "指定BiliPlus host(使用BiliPlus需要access_token, 不需要cookie, 解析服务器能够获取你账号的大部分权限!)");
-    private static readonly Option<string> EpHost = Create<string>(["--ep-host"], "指定BiliPlus EP host(用于代理api.bilibili.com/pgc/view/web/season, 大部分解析服务器不支持代理该接口)");
-    private static readonly Option<string> TvHost = Create<string>(["--tv-host"], "自定义tv端接口请求Host(用于代理api.snm0516.aisee.tv)");
-    private static readonly Option<string> Area = Create<string>(["--area"], "(hk|tw|th) 使用BiliPlus时必选, 指定BiliPlus area");
-    private static readonly Option<string> ConfigFile = Create<string>(["--config-file"], "读取指定的BBDownT本地配置文件(默认为: BBDownT.config)");//以下仅为兼容旧版本命令行, 不建议使用
-    private static readonly Option<string> Aria2cProxy = Create<string>(["--aria2c-proxy"], "调用aria2c进行下载时的代理地址配置", hidden: true);
-    private static readonly Option<bool> OnlyHevc = Create<bool>(["--only-hevc", "-hevc"], "只下载hevc编码", hidden: true);
-    private static readonly Option<bool> OnlyAvc = Create<bool>(["--only-avc", "-avc"], "只下载avc编码", hidden: true);
-    private static readonly Option<bool> OnlyAv1 = Create<bool>(["--only-av1", "-av1"], "只下载av1编码", hidden: true);
-    private static readonly Option<bool> AddDfnSubfix = Create<bool>(["--add-dfn-subfix"], "为文件加入清晰度后缀, 如XXX[1080P 高码率]", hidden: true);
-    private static readonly Option<bool> NoPaddingPageNum = Create<bool>(["--no-padding-page-num"], "不给分P序号补零", hidden: true);
-    private static readonly Option<bool> BandwithAscending = Create<bool>(["--bandwith-ascending"], "比特率升序(最小体积优先)", hidden: true);
+        $"默认为: {Program.SinglePageDefaultSavePath}\r\n",
+        $"Custom file name for single-part videos, using built-in variables:\r\n\r\n" +
+        $"<videoTitle>: video title\r\n" +
+        $"<pageNumber>: part number\r\n" +
+        $"<pageNumberWithZero>: part number, zero-padded to the digits of the part count\r\n" +
+        $"<pageNumberWithZero:N>: part number, padded to at least N digits (1-10)\r\n" +
+        $"<pageTitle>: part title\r\n" +
+        $"<bvid>: BV ID\r\n" +
+        $"<aid>: aid\r\n" +
+        $"<cid>: cid\r\n" +
+        $"<dfn>: quality\r\n" +
+        $"<res>: resolution\r\n" +
+        $"<fps>: frame rate\r\n" +
+        $"<videoCodecs>: video codec\r\n" +
+        $"<videoBandwidth>: video bitrate\r\n" +
+        $"<audioCodecs>: audio codec\r\n" +
+        $"<audioBandwidth>: audio bitrate\r\n" +
+        $"<ownerName>: uploader name\r\n" +
+        $"<ownerMid>: uploader mid\r\n" +
+        $"<publishDate>: publish time of the favorites, bangumi or collection\r\n" +
+        $"<videoDate>: video publish time (same as <publishDate> for multi-part videos)\r\n" +
+        $"<apiType>: API type (TV/APP/INTL/WEB)\r\n\r\n" +
+        $"Default: {Program.SinglePageDefaultSavePath}\r\n"));
+    private static readonly Option<string> MultiFilePattern = Create<string>(["--multi-file-pattern", "-M"], T($"使用内置变量自定义多P存储文件名:\r\n\r\n默认为: {Program.MultiPageDefaultSavePath}\r\n", $"Custom file name for multi-part videos, using built-in variables:\r\n\r\nDefault: {Program.MultiPageDefaultSavePath}\r\n"));
+    private static readonly Option<string> Host = Create<string>(["--host"], T("指定BiliPlus host(使用BiliPlus需要access_token, 不需要cookie, 解析服务器能够获取你账号的大部分权限!)", "BiliPlus host (needs access_token, not cookie; the parse server gets access to most of your account!)"));
+    private static readonly Option<string> EpHost = Create<string>(["--ep-host"], T("指定BiliPlus EP host(用于代理api.bilibili.com/pgc/view/web/season, 大部分解析服务器不支持代理该接口)", "BiliPlus EP host (proxies api.bilibili.com/pgc/view/web/season; most parse servers don't support it)"));
+    private static readonly Option<string> TvHost = Create<string>(["--tv-host"], T("自定义tv端接口请求Host(用于代理api.snm0516.aisee.tv)", "Custom TV API host (proxies api.snm0516.aisee.tv)"));
+    private static readonly Option<string> Area = Create<string>(["--area"], T("(hk|tw|th) 使用BiliPlus时必选, 指定BiliPlus area", "(hk|tw|th) BiliPlus area, required with BiliPlus"));
+    private static readonly Option<string> ConfigFile = Create<string>(["--config-file"], T("读取指定的BBDownT本地配置文件(默认为: BBDownT.config)", "Read this BBDownT config file (default: BBDownT.config)"));//以下仅为兼容旧版本命令行, 不建议使用
+    private static readonly Option<string> Aria2cProxy = Create<string>(["--aria2c-proxy"], T("调用aria2c进行下载时的代理地址配置", "Proxy for aria2c downloads"), hidden: true);
+    private static readonly Option<bool> OnlyHevc = Create<bool>(["--only-hevc", "-hevc"], T("只下载hevc编码", "Download HEVC only"), hidden: true);
+    private static readonly Option<bool> OnlyAvc = Create<bool>(["--only-avc", "-avc"], T("只下载avc编码", "Download AVC only"), hidden: true);
+    private static readonly Option<bool> OnlyAv1 = Create<bool>(["--only-av1", "-av1"], T("只下载av1编码", "Download AV1 only"), hidden: true);
+    private static readonly Option<bool> AddDfnSubfix = Create<bool>(["--add-dfn-subfix"], T("为文件加入清晰度后缀, 如XXX[1080P 高码率]", "Add a quality suffix to file names, e.g. XXX[1080P 高码率]"), hidden: true);
+    private static readonly Option<bool> NoPaddingPageNum = Create<bool>(["--no-padding-page-num"], T("不给分P序号补零", "Don't zero-pad part numbers"), hidden: true);
+    private static readonly Option<bool> BandwithAscending = Create<bool>(["--bandwith-ascending"], T("比特率升序(最小体积优先)", "Sort by bitrate ascending (smallest first)"), hidden: true);
 
 
     private static Option<T> Create<T>(string[] aliases, string description, bool hidden = false) =>
@@ -277,10 +303,12 @@ internal static class CommandLineInvoker
         Debug.Recursive = true;
         rootCommand.Options.Add(ConfigFile);
         rootCommand.Options.Add(Debug);
+        UiLang.Recursive = true;
+        rootCommand.Options.Add(UiLang);
         foreach (var option in rootCommand.Options)
         {
-            if (option is HelpOption) option.Description = "显示帮助";
-            else if (option is VersionOption) option.Description = "显示版本";
+            if (option is HelpOption) option.Description = T("显示帮助", "Show help");
+            else if (option is VersionOption) option.Description = T("显示版本", "Show version");
         }
         rootCommand.SetAction(parseResult => action(MyOptionBinder.Bind(parseResult)));
 

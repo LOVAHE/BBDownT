@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using BBDownT.Core.Entity;
 using BBDownT.Core.Util;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -40,7 +41,7 @@ partial class Program
         }
 
         if (option.DownloadAll)
-            throw new InvalidOperationException("该输入未解析为UP主投稿清单，无法执行 --download-all");
+            throw new InvalidOperationException(T("该输入未解析为UP主投稿清单，无法执行 --download-all", "--download-all needs an uploader's uploads, but this input isn't one"));
         await prepared.Download(relatedTask);
     }
 

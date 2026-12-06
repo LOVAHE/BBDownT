@@ -1,4 +1,5 @@
 using System.Text.Json;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core.Util;
 
@@ -16,7 +17,7 @@ internal static class BilibiliApi
         ThrowIfError(root, operation);
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty(property, out var payload)
             || payload.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-            throw new BilibiliApiException($"{operation}失败：接口没有返回数据", ReadCode(root) ?? 0);
+            throw new BilibiliApiException(T($"{operation}失败：接口没有返回数据", $"{operation} failed: the API returned no data"), ReadCode(root) ?? 0);
         return payload;
     }
 
@@ -32,8 +33,8 @@ internal static class BilibiliApi
         if (code is null or 0) return null;
         var reason = root.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String
             && !string.IsNullOrWhiteSpace(message.GetString()) && message.GetString()!.Trim() != code.ToString()
-            ? message.GetString()!.Trim() : "接口拒绝了请求";
-        return new BilibiliApiException($"{operation}失败：{reason}（错误码 {code}）", code.Value);
+            ? message.GetString()!.Trim() : T("接口拒绝了请求", "request rejected");
+        return new BilibiliApiException(T($"{operation}失败：{reason}（错误码 {code}）", $"{operation} failed: {reason} (code {code})"), code.Value);
     }
 
     internal static BilibiliApiException? GetError(string json, string operation)

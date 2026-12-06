@@ -10,6 +10,7 @@ using System.Threading.Tasks;
 using System.Web;
 using BBDownT.Core.Util;
 using BBDownT.Core;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -25,8 +26,8 @@ internal sealed class IntlLoginClient : IDisposable
     private static readonly Uri UserApi = new(Api, "intl/gateway/web/v2/user?s_locale=en_US&platform=web");
     private static readonly Uri PlaybackApi = new(Api, "intl/gateway/web/playurl");
     private const string Query = "?sLocale=en_US&platform=web";
-    private const string LoginFailure = "国际站登录请求失败，请重试或手动导入Cookie";
-    private const string InvalidAddress = "国际站登录返回了不受信任的地址";
+    private static string LoginFailure => T("国际站登录请求失败，请重试或手动导入Cookie", "The international login request failed. Retry or import the Cookie manually");
+    private static string InvalidAddress => T("国际站登录返回了不受信任的地址", "The international login returned an untrusted address");
     private readonly HttpClient client;
     private readonly CookieContainer cookies = new();
     private readonly Action<string> diagnostic;
@@ -108,7 +109,7 @@ internal sealed class IntlLoginClient : IDisposable
             // Finish the official SSO flow, then verify the API's login state.
             // Cookie names alone cannot establish an international login.
             if (ReadCode(root) != 0)
-                throw new InvalidOperationException("国际站尚未确认登录，请重试或手动导入Cookie");
+                throw new InvalidOperationException(T("国际站尚未确认登录，请重试或手动导入Cookie", "The international login isn't confirmed yet. Retry or import the Cookie manually"));
             foreach (var target in ReadSsoTargets(root)) await TryFollowAsync(target, cancellationToken);
             // A return-page navigation is unnecessary once the API confirms login.
             // If SSO alone has not established it, try that trusted fallback once.
@@ -120,7 +121,7 @@ internal sealed class IntlLoginClient : IDisposable
                 verifiedCookie = await GetVerifiedCookieAsync(cancellationToken);
             }
             if (verifiedCookie is null)
-                throw new InvalidOperationException("国际站尚未确认登录，请重试或手动导入Cookie");
+                throw new InvalidOperationException(T("国际站尚未确认登录，请重试或手动导入Cookie", "The international login isn't confirmed yet. Retry or import the Cookie manually"));
             return verifiedCookie;
         }
         catch (Exception error)
@@ -136,7 +137,7 @@ internal sealed class IntlLoginClient : IDisposable
         if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object
             || !data.TryGetProperty("sso", out var sso) || sso.ValueKind != JsonValueKind.Array)
         {
-            diagnostic($"国际站登录 stage={CurrentStage} sso_list=missing");
+            diagnostic(T($"国际站登录 stage={CurrentStage} sso_list=missing", $"Intl login stage={CurrentStage} sso_list=missing"));
             return targets;
         }
         var skipped = new List<string>();
@@ -149,7 +150,7 @@ internal sealed class IntlLoginClient : IDisposable
             }
             else skipped.Add("invalid");
         }
-        diagnostic($"国际站登录 stage={CurrentStage} sso_targets={targets.Count} sso_skipped={skipped.Count}"
+        diagnostic(T($"国际站登录 stage={CurrentStage} sso_targets={targets.Count} sso_skipped={skipped.Count}", $"Intl login stage={CurrentStage} sso_targets={targets.Count} sso_skipped={skipped.Count}")
             + (skipped.Count > 0 ? $" skipped_hosts={string.Join(",", skipped.Distinct())}" : ""));
         return targets;
     }
@@ -166,14 +167,14 @@ internal sealed class IntlLoginClient : IDisposable
             var loggedIn = ReadCode(user) == 0 && user.TryGetProperty("data", out var data)
                 && data.ValueKind == JsonValueKind.Object && data.TryGetProperty("is_login", out var value)
                 && value.ValueKind == JsonValueKind.True;
-            diagnostic($"国际站登录 stage={CurrentStage} is_login={loggedIn}");
+            diagnostic(T($"国际站登录 stage={CurrentStage} is_login={loggedIn}", $"Intl login stage={CurrentStage} is_login={loggedIn}"));
             if (!loggedIn || candidate.Length == 0) return null;
             if (cookies.GetCookieHeader(PlaybackApi) == candidate) return IntlCookieStore.Normalize(candidate);
             // A verification response may rotate credentials. Verify the new
             // candidate before saving it, with a bounded retry for that change.
-            diagnostic($"国际站登录 stage={CurrentStage} cookie_changed=reverify");
+            diagnostic(T($"国际站登录 stage={CurrentStage} cookie_changed=reverify", $"Intl login stage={CurrentStage} cookie_changed=reverify"));
         }
-        throw new InvalidOperationException("国际站登录Cookie验证未稳定，未覆盖现有登录文件，请重试");
+        throw new InvalidOperationException(T("国际站登录Cookie验证未稳定，未覆盖现有登录文件，请重试", "The international login Cookie didn't verify consistently; the existing login file was not overwritten. Please retry"));
     }
 
     private async Task TryFollowAsync(Uri uri, CancellationToken cancellationToken)
@@ -183,18 +184,18 @@ internal sealed class IntlLoginClient : IDisposable
         {
             // Like the WEB allSettled flow, a failed trusted endpoint does not
             // veto another successful SSO target. Security failures still abort.
-            diagnostic($"国际站登录 stage={CurrentStage} transport_failure=continue");
+            diagnostic(T($"国际站登录 stage={CurrentStage} transport_failure=continue", $"Intl login stage={CurrentStage} transport_failure=continue"));
         }
     }
 
     private void EnterStage(IntlLoginStage stage)
     {
         CurrentStage = stage;
-        diagnostic($"国际站登录 stage={stage} begin");
+        diagnostic(T($"国际站登录 stage={stage} begin", $"Intl login stage={stage} begin"));
     }
 
     private void ReportFailure(Exception error)
-        => diagnostic($"国际站登录 stage={CurrentStage} exception={ExceptionCategory(error)}");
+        => diagnostic(T($"国际站登录 stage={CurrentStage} exception={ExceptionCategory(error)}", $"Intl login stage={CurrentStage} exception={ExceptionCategory(error)}"));
 
     internal static string ExceptionCategory(Exception error) => error switch
     {
@@ -243,14 +244,14 @@ internal sealed class IntlLoginClient : IDisposable
         try
         {
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
-            diagnostic($"国际站登录 stage={CurrentStage} API={ReadCode(document.RootElement)}");
+            diagnostic(T($"国际站登录 stage={CurrentStage} API={ReadCode(document.RootElement)}", $"Intl login stage={CurrentStage} API={ReadCode(document.RootElement)}"));
             return document.RootElement.Clone();
         }
         catch (JsonException error) { ReportFailure(error); throw new InvalidOperationException(LoginFailure); }
         catch (OperationCanceledException error)
         {
             ReportFailure(error);
-            throw new IntlLoginTransportException("国际站登录请求超时或已取消");
+            throw new IntlLoginTransportException(T("国际站登录请求超时或已取消", "The international login request timed out or was canceled"));
         }
         catch (HttpRequestException error) { ReportFailure(error); throw new IntlLoginTransportException(LoginFailure); }
     }
@@ -263,7 +264,7 @@ internal sealed class IntlLoginClient : IDisposable
             if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308)
             {
                 if (redirects >= 8 || response.Headers.Location is not { } location)
-                    throw new InvalidOperationException("国际站登录重定向次数过多或响应无效");
+                    throw new InvalidOperationException(T("国际站登录重定向次数过多或响应无效", "The international login hit too many redirects or an invalid response"));
                 uri = ResolveTrusted(location.OriginalString, uri);
                 continue;
             }
@@ -289,7 +290,7 @@ internal sealed class IntlLoginClient : IDisposable
         try
         {
             response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            diagnostic($"国际站登录 stage={CurrentStage} HTTP={(int)response.StatusCode}");
+            diagnostic(T($"国际站登录 stage={CurrentStage} HTTP={(int)response.StatusCode}", $"Intl login stage={CurrentStage} HTTP={(int)response.StatusCode}"));
             if (response.Headers.TryGetValues("Set-Cookie", out var values))
                 CollectCookies(uri, values);
             return response;
@@ -304,7 +305,7 @@ internal sealed class IntlLoginClient : IDisposable
         {
             response?.Dispose();
             ReportFailure(error);
-            throw new IntlLoginTransportException("国际站登录请求超时或已取消");
+            throw new IntlLoginTransportException(T("国际站登录请求超时或已取消", "The international login request timed out or was canceled"));
         }
     }
 
@@ -353,7 +354,7 @@ internal sealed class IntlLoginClient : IDisposable
             }
             catch (CookieException) { invalid++; }
         }
-        diagnostic($"国际站登录 stage={CurrentStage} cookies_accepted={accepted} cookies_domain_rejected={domainRejected} cookies_invalid={invalid}");
+        diagnostic(T($"国际站登录 stage={CurrentStage} cookies_accepted={accepted} cookies_domain_rejected={domainRejected} cookies_invalid={invalid}", $"Intl login stage={CurrentStage} cookies_accepted={accepted} cookies_domain_rejected={domainRejected} cookies_invalid={invalid}"));
     }
 
     private static bool CookieDomainMatches(Uri uri, string header)

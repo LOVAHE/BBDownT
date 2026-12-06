@@ -10,6 +10,7 @@ using static BBDownT.Core.Logger;
 using System.IO;
 using BBDownT.Core;
 using AudioMaterial = BBDownT.Core.Entity.Entity.AudioMaterial;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -76,7 +77,7 @@ static partial class BBDownTMuxer
         var tagsFile = GetScratchPath(videoPath, audioPath, "itags", restrictedOutputRoot);
         var args = Mp4boxArgs(videoPath, audioPath, audioMaterial, outPath, lang, subs, audioOnly, chapterFile, tagsFile);
         File.WriteAllText(tagsFile, string.Join("\n", Mp4boxTags(desc, title, author, episodeId, pic, simplyMux).Prepend("tool=")), new UTF8Encoding(false));
-        LogDebug("mp4box命令: {0}", FormatCommandForLog(args));
+        LogDebug(T("mp4box命令: {0}", "MP4Box command: {0}"), FormatCommandForLog(args));
         try
         {
             return RunExe(MP4BOX, args);
@@ -102,7 +103,7 @@ static partial class BBDownTMuxer
         {
             args.AddRange(["-add", $"{audioPath}:lang={(lang == "" ? "und" : lang)}"]);
             nowId++;
-            if (audioMaterial.Any()) args.AddRange(["-udta", $"{nowId}:type=name:str=原音频"]);
+            if (audioMaterial.Any()) args.AddRange(["-udta", $"{nowId}:type=name:str={T("原音频", "Original audio")}"]);
         }
         foreach (var audio in audioMaterial)
         {
@@ -176,7 +177,7 @@ static partial class BBDownTMuxer
             }
 
             var args = FFmpegArgs(videoPath, audioPath, audioMaterial, outPath, desc, title, author, episodeId, pic, lang, subs, audioOnly, videoOnly, chapterFile, pubTime, simplyMux, isHevc);
-            LogDebug("ffmpeg命令: {0}", FormatCommandForLog(args));
+            LogDebug(T("ffmpeg命令: {0}", "ffmpeg command: {0}"), FormatCommandForLog(args));
             return RunExe(FFMPEG, args);
         }
         finally
@@ -212,7 +213,7 @@ static partial class BBDownTMuxer
             File.WriteAllText(list, JoinList(pieces));
             if (chapters.Count > 0) File.WriteAllText(meta, GetFFmpegMetaString(chapters));
             var args = JoinArgs(list, path, chapters.Count > 0 ? meta : null, cover, output);
-            LogDebug("ffmpeg命令: {0}", FormatCommandForLog(args));
+            LogDebug(T("ffmpeg命令: {0}", "ffmpeg command: {0}"), FormatCommandForLog(args));
             var joined = RunExe(FFMPEG, args);
             if (joined != 0) return joined;
             if (!File.Exists(output) || new FileInfo(output).Length == 0) return 1;
@@ -253,7 +254,7 @@ static partial class BBDownTMuxer
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            LogDebug("无法运行 ffprobe：{0}", e.Message);
+            LogDebug(T("无法运行 ffprobe：{0}", "Couldn't run ffprobe: {0}"), e.Message);
             return [];
         }
     }
@@ -303,7 +304,7 @@ static partial class BBDownTMuxer
         if (audioMaterial.Any())
         {
             byte audioCount = 0;
-            metaArgs.AddRange(["-metadata:s:a:0", "title=原音频"]);
+            metaArgs.AddRange(["-metadata:s:a:0", $"title={T("原音频", "Original audio")}"]);
             foreach (var audio in audioMaterial)
             {
                 inputCount++;
@@ -373,11 +374,11 @@ static partial class BBDownTMuxer
 
     public static void MergeFLV(string[] files, string outPath, Func<string, string, int>? convert = null)
     {
-        if (files.Length == 0) throw new ArgumentException("没有可合并的分段", nameof(files));
+        if (files.Length == 0) throw new ArgumentException(T("没有可合并的分段", "No segments to merge"), nameof(files));
         if (files.Length == 1)
         {
             if (!File.Exists(files[0]) || new FileInfo(files[0]).Length == 0)
-                throw new IOException("合并分片未生成有效文件");
+                throw new IOException(T("合并分片未生成有效文件", "Merging segments didn't produce a valid file"));
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(outPath))!);
             File.Move(files[0], outPath, overwrite: true);
             MediaOutput.DeleteInput(files[0], outPath);
@@ -392,7 +393,7 @@ static partial class BBDownTMuxer
                 {
                     if (convert(files[i], converted[i]) != 0 || !File.Exists(converted[i])
                         || new FileInfo(converted[i]).Length == 0)
-                        throw new IOException($"分段转换失败：{Path.GetFileName(files[i])}");
+                        throw new IOException(T($"分段转换失败：{Path.GetFileName(files[i])}", $"Couldn't convert segment: {Path.GetFileName(files[i])}"));
                 }
                 CombineMultipleFilesIntoSingleFile(converted, outPath);
                 foreach (var file in files) MediaOutput.DeleteInput(file, outPath);
@@ -408,7 +409,7 @@ static partial class BBDownTMuxer
     private static int ConvertFlvSegment(string input, string output)
     {
         List<string> args = ["-loglevel", "warning", "-y", "-i", input, "-map", "0", "-c", "copy", "-f", "mpegts", "-bsf:v", "h264_mp4toannexb", output];
-        LogDebug("ffmpeg命令: {0}", FormatCommandForLog(args));
+        LogDebug(T("ffmpeg命令: {0}", "ffmpeg command: {0}"), FormatCommandForLog(args));
         return RunExe(FFMPEG, args);
     }
 }

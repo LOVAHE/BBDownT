@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -61,7 +62,7 @@ internal sealed class DownloadProgressTracker
             if (retained > 0)
             {
                 var percent = totalLength > 0 ? 100.0 * retained / totalLength : 0;
-                log($"已恢复下载进度：{BBDownTUtil.FormatFileSize(retained)}"
+                log(T($"已恢复下载进度：{BBDownTUtil.FormatFileSize(retained)}", $"Resumed download progress: {BBDownTUtil.FormatFileSize(retained)}")
                     + (totalLength > 0 ? $" / {BBDownTUtil.FormatFileSize(totalLength)} ({percent.ToString("0.00", CultureInfo.InvariantCulture)}%)" : ""));
             }
             Render();
@@ -102,12 +103,12 @@ internal sealed class DownloadProgressTracker
         {
             if (!verificationLogged)
             {
-                log("正在校验已有数据...");
+                log(T("正在校验已有数据...", "Verifying existing data..."));
                 verificationLogged = true;
             }
             var length = verificationLengths.Sum();
             var percent = length > 0 ? 100.0 * verified.Sum() / length : 0;
-            status = $"校验 {percent.ToString("0.00", CultureInfo.InvariantCulture)}%";
+            status = T("校验", "Verifying") + $" {percent.ToString("0.00", CultureInfo.InvariantCulture)}%";
         }
         render(totalLength > 0 ? (double)completed.Sum() / totalLength : 0, transferred, status);
     }

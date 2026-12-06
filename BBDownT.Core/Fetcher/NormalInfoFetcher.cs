@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using System.Xml;
 using static BBDownT.Core.Entity.Entity;
 using static BBDownT.Core.Util.HTTPUtil;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core.Fetcher;
 
@@ -15,7 +16,7 @@ public partial class NormalInfoFetcher : IFetcher
         string api = $"https://api.bilibili.com/x/web-interface/view?aid={id}";
         string json = await GetWebSourceAsync(api);
         using var infoJson = JsonDocument.Parse(json);
-        var data = BilibiliApi.ReadPayload(infoJson.RootElement, "获取视频信息");
+        var data = BilibiliApi.ReadPayload(infoJson.RootElement, T("获取视频信息", "Fetching video info"));
         string title = data.GetProperty("title").ToString();
         string desc = data.GetProperty("desc").ToString();
         string pic = data.GetProperty("pic").ToString();
@@ -67,7 +68,7 @@ public partial class NormalInfoFetcher : IFetcher
                 var edgeInfoApi = $"https://api.bilibili.com/x/stein/edgeinfo_v2?graph_version={graphVersion}&bvid={bvid}";
                 var edgeInfoJson = await GetWebSourceAsync(edgeInfoApi);
                 using var edgeDocument = JsonDocument.Parse(edgeInfoJson);
-                var edgeInfoData = BilibiliApi.ReadPayload(edgeDocument.RootElement, "获取互动视频分支");
+                var edgeInfoData = BilibiliApi.ReadPayload(edgeDocument.RootElement, T("获取互动视频分支", "Fetching interactive video branches"));
                 var questions = edgeInfoData.GetProperty("edges").GetProperty("questions").EnumerateArray()
                     .ToList();
                 var index = 2; // 互动视频分P索引从2开始
@@ -94,7 +95,7 @@ public partial class NormalInfoFetcher : IFetcher
             }
             else
             {
-                throw new Exception("互动视频获取分P信息失败");
+                throw new Exception(T("互动视频获取分P信息失败", "Couldn't fetch parts for the interactive video"));
             }
         }
 

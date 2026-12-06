@@ -15,6 +15,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using BBDownT.Core;
+using static BBDownT.Core.UiText;
 using BBDownT.Core.Util;
 using System.CommandLine.Help;
 using BBDownT.Core.Entity;
@@ -39,11 +40,11 @@ partial class Program
         }
         catch (FormatException)
         {
-            if (logErrors) LogError($"日期格式无效: {format}");
+            if (logErrors) LogError(T($"日期格式无效: {format}", $"Invalid date format: {format}"));
         }
         catch (ArgumentException)
         {
-            if (logErrors) LogError($"时间戳超出范围: {ts}");
+            if (logErrors) LogError(T($"时间戳超出范围: {ts}", $"Timestamp out of range: {ts}"));
         }
         return ts.ToString();
     }
@@ -64,6 +65,7 @@ partial class Program
 
     public static Task<int> Main(params string[] args)
     {
+        UiText.ApplyForCommandLine(args, Path.Combine(APP_DIR, "BBDownT.config"));
         if (args is not ["--update"])
         {
             Console.CancelKeyPress += Console_CancelKeyPress;
@@ -89,10 +91,10 @@ partial class Program
         var rootCommand = CommandLineInvoker.GetRootCommand(runApp);
         var updateOption = new Option<bool>("--update")
         {
-            Description = "将独立可执行程序更新到最新版本（测试版可更新到同版本号的后续测试版）；需单独使用",
+            Description = T("将独立可执行程序更新到最新版本（测试版可更新到同版本号的后续测试版）；需单独使用", "Update the standalone executable to the latest version (betas can update to later betas of the same version); use on its own"),
             Arity = ArgumentArity.Zero
         };
-        const string updateUsageError = "--update需要单独使用，不能与视频地址或其他参数一起传入";
+        string updateUsageError = T("--update需要单独使用，不能与视频地址或其他参数一起传入", "--update must be used on its own, without a URL or other options");
         updateOption.Validators.Add(result =>
         {
             if (!result.Implicit) result.AddError(updateUsageError);
@@ -100,10 +102,10 @@ partial class Program
         rootCommand.Options.Add(updateOption);
         var migrateOption = new Option<bool>("--migrate")
         {
-            Description = "手动迁移程序目录中的旧版BBDown配置、登录文件和下载记录",
+            Description = T("手动迁移程序目录中的旧版BBDown配置、登录文件和下载记录", "Migrate the legacy BBDown config, login files and download archive in the program folder"),
             Arity = ArgumentArity.Zero
         };
-        const string migrationUsageError = "--migrate需要单独使用，不能与视频地址或其他参数一起传入";
+        string migrationUsageError = T("--migrate需要单独使用，不能与视频地址或其他参数一起传入", "--migrate must be used on its own, without a URL or other options");
         migrateOption.Validators.Add(result =>
         {
             if (!result.Implicit) result.AddError(migrationUsageError);
@@ -111,16 +113,16 @@ partial class Program
         rootCommand.Options.Add(migrateOption);
         Command loginCommand = new(
             "login",
-            "通过APP扫描二维码以登录您的WEB账号");
+            T("通过APP扫描二维码以登录您的WEB账号", "Sign in to the web API by scanning a QR code in the Bilibili app"));
         rootCommand.Subcommands.Add(loginCommand);
         Command loginTVCommand = new(
             "logintv",
-            "通过APP扫描二维码以登录您的TV账号");
+            T("通过APP扫描二维码以登录您的TV账号", "Sign in to the TV API by scanning a QR code in the Bilibili app"));
         rootCommand.Subcommands.Add(loginTVCommand);
-        var loginIntlCommand = new Command("loginintl", "登录国际站 BiliBili（Bstation），默认使用国际版 App 扫码");
+        var loginIntlCommand = new Command("loginintl", T("登录国际站 BiliBili（Bstation），默认使用国际版 App 扫码", "Sign in to Bilibili international (Bstation); scans a QR code in the Bstation app by default"));
         var importIntlCookie = new Option<bool>("--cookie", "--import-cookie")
         {
-            Description = "手动输入并保存国际站 Cookie（输入不回显）",
+            Description = T("手动输入并保存国际站 Cookie（输入不回显）", "Enter and save an international cookie manually (input is hidden)"),
             Arity = ArgumentArity.Zero
         };
         loginIntlCommand.Options.Add(importIntlCookie);
@@ -129,61 +131,61 @@ partial class Program
         rootCommand.Subcommands.Add(loginIntlCommand);
         var serverUrlOpt = new Option<string>("--listen", "-l")
         {
-            Description = "服务器监听url"
+            Description = T("服务器监听url", "URL for the server to listen on")
         };
         var serverTokenOpt = new Option<string>("--api-token")
         {
-            Description = "服务器API鉴权Token，监听非本机地址且未配置时会自动生成"
+            Description = T("服务器API鉴权Token，监听非本机地址且未配置时会自动生成", "Server API token; generated automatically when listening on a non-local address without one")
         };
         var serverAllowAria2cArgsOpt = new Option<bool>("--server-allow-aria2c-args")
         {
-            Description = "允许服务器任务传入aria2c附加参数"
+            Description = T("允许服务器任务传入aria2c附加参数", "Allow server tasks to pass extra aria2c arguments")
         };
         var serverAllowCustomOutputOpt = new Option<bool>("--server-allow-custom-output")
         {
-            Description = "允许服务器任务自定义工作目录和绝对/上级输出路径"
+            Description = T("允许服务器任务自定义工作目录和绝对/上级输出路径", "Allow server tasks to set the working directory and absolute or parent output paths")
         };
         var serverAllowCustomNetworkHostsOpt = new Option<bool>("--server-allow-custom-network-hosts")
         {
-            Description = "允许服务器任务自定义解析和下载相关Host"
+            Description = T("允许服务器任务自定义解析和下载相关Host", "Allow server tasks to set custom API and download hosts")
         };
         var serverAllowPrivateCallbacksOpt = new Option<bool>("--server-allow-private-callbacks")
         {
-            Description = "允许服务器任务回调内网或本机地址"
+            Description = T("允许服务器任务回调内网或本机地址", "Allow server task callbacks to private or local addresses")
         };
         var serverDownloadRootOpt = new Option<string>("--server-download-root")
         {
-            Description = "服务器下载根目录，默认使用当前工作目录"
+            Description = T("服务器下载根目录，默认使用当前工作目录", "Server download root (default: the current working directory)")
         };
         var serverMaxQueueOpt = new Option<int>("--server-max-queue")
         {
-            Description = "服务器任务队列最大长度，默认100"
+            Description = T("服务器任务队列最大长度，默认100", "Maximum server task queue length (default 100)")
         };
         var serverMaxFinishedOpt = new Option<int>("--server-max-finished")
         {
-            Description = "服务器最多保留的已完成任务数，默认1000"
+            Description = T("服务器最多保留的已完成任务数，默认1000", "Maximum finished tasks the server keeps (default 1000)")
         };
         var serverFinishedRetentionHoursOpt = new Option<int>("--server-finished-retention-hours")
         {
-            Description = "服务器已完成任务保留小时数，默认24"
+            Description = T("服务器已完成任务保留小时数，默认24", "Hours the server keeps finished tasks (default 24)")
         };
         var allowInsecureTlsOpt = new Option<bool>("--allow-insecure-tls")
         {
-            Description = "允许忽略TLS证书错误"
+            Description = T("允许忽略TLS证书错误", "Ignore TLS certificate errors")
         };
         var cookieAllowedDomainsOpt = new Option<string>("--cookie-allowed-domains")
         {
-            Description = "允许携带Cookie的域名列表，用逗号分隔"
+            Description = T("允许携带Cookie的域名列表，用逗号分隔", "Domains allowed to receive the cookie, comma-separated")
         };
         var maxGrpcMessageMbOpt = new Option<int>("--max-grpc-message-mb")
         {
-            Description = "gRPC响应最大解压大小(MiB)，默认64"
+            Description = T("gRPC响应最大解压大小(MiB)，默认64", "Maximum decompressed gRPC response size in MiB (default 64)")
         };
         serverTokenOpt.Recursive = true;
         rootCommand.Options.Add(serverTokenOpt);
         Command runAsServerCommand = new(
                 "serve",
-                "以服务器模式运行")
+                T("以服务器模式运行", "Run in server mode"))
             { serverUrlOpt, serverAllowAria2cArgsOpt, serverAllowCustomOutputOpt, serverAllowCustomNetworkHostsOpt, serverAllowPrivateCallbacksOpt, serverDownloadRootOpt, serverMaxQueueOpt, serverMaxFinishedOpt, serverFinishedRetentionHoursOpt, allowInsecureTlsOpt, cookieAllowedDomainsOpt, maxGrpcMessageMbOpt };
         runAsServerCommand.SetAction(parseResult => StartServer(
             parseResult.GetValue(serverUrlOpt),
@@ -201,7 +203,7 @@ partial class Program
             parseResult.GetValue(maxGrpcMessageMbOpt),
             parseResult.GetValue(CommandLineInvoker.Debug)));
         rootCommand.Subcommands.Add(runAsServerCommand);
-        rootCommand.Description = "BBDownT是一个免费且便捷高效的哔哩哔哩下载/解析软件.";
+        rootCommand.Description = T("BBDownT是一个免费且便捷高效的哔哩哔哩下载/解析软件.", "BBDownT is a free, fast and easy Bilibili downloader.");
         rootCommand.TreatUnmatchedTokensAsErrors = true;
         rootCommand.Directives.Add(new DiagramDirective());
         rootCommand.Directives.Add(new EnvironmentVariablesDirective());
@@ -243,7 +245,7 @@ partial class Program
 
         if (args.Any(arg => arg == "-update"))
         {
-            Console.Error.WriteLine("无法识别选项 '-update'，请使用 '--update'");
+            Console.Error.WriteLine(T("无法识别选项 '-update'，请使用 '--update'", "Unknown option '-update'; did you mean '--update'?"));
             return 1;
         }
 
@@ -251,7 +253,7 @@ partial class Program
         {
             if (update is null)
             {
-                Console.Error.WriteLine("当前命令入口未配置更新程序");
+                Console.Error.WriteLine(T("当前命令入口未配置更新程序", "No updater is configured for this entry point"));
                 return 1;
             }
             return await update();
@@ -283,7 +285,7 @@ partial class Program
             Console.ForegroundColor = ConsoleColor.Red;
             Console.Error.WriteLine(RedactSensitiveText(CommandLineLogSanitizer.SanitizeText(commandLineResult.Errors.First().Message)));
             Console.ResetColor();
-            Console.Error.WriteLine($"请使用 BBDownT --help 查看帮助");
+            Console.Error.WriteLine(T($"请使用 BBDownT --help 查看帮助", "Run BBDownT --help for usage"));
             return 1;
         }
 
@@ -292,7 +294,7 @@ partial class Program
             Console.ForegroundColor = ConsoleColor.Red;
             Console.Error.WriteLine(RedactSensitiveText(CommandLineLogSanitizer.SanitizeText($"Unrecognized command or argument '{commandLineResult.UnmatchedTokens[0]}'.")));
             Console.ResetColor();
-            Console.Error.WriteLine($"请使用 BBDownT --help 查看帮助");
+            Console.Error.WriteLine(T($"请使用 BBDownT --help 查看帮助", "Run BBDownT --help for usage"));
             return 1;
         }
 
@@ -350,7 +352,7 @@ partial class Program
         var version = BBDownTSelfUpdater.CurrentVersion()?.ToString() ?? $"{ver.Major}.{ver.Minor}.{ver.Build}";
         Console.Write($"BBDownT version {version}, Bilibili Downloader.\r\n");
         Console.ResetColor();
-        Console.Write("遇到问题请首先到以下地址查阅有无相关信息：\r\nhttps://github.com/LOVAHE/BBDownT/issues\r\n");
+        Console.Write(T("遇到问题请首先到以下地址查阅有无相关信息：\r\nhttps://github.com/LOVAHE/BBDownT/issues\r\n", "Having trouble? Check the issues first:\r\nhttps://github.com/LOVAHE/BBDownT/issues\r\n"));
         Console.WriteLine();
 
         //处理配置文件
@@ -465,7 +467,7 @@ partial class Program
         TrustConfiguredCookieHosts(myOption);
 
         LogDebug("AppDirectory: {0}", APP_DIR);
-        LogDebug("运行参数：{0}", JsonSerializer.Serialize(myOption, SourceGenerationContext.Default.MyOption));
+        LogDebug(T("运行参数：{0}", "Options: {0}"), JsonSerializer.Serialize(myOption, SourceGenerationContext.Default.MyOption));
         return (encodingPriority, dfnPriority, firstEncoding, downloadDanmaku, downloadDanmakuFormats, delay);
     }
 
@@ -512,25 +514,25 @@ partial class Program
         if (myOption is { UseIntlApi: false, UseTvApi: false } && Config.AREA == "")
         {
             if (BBDownTCookieRefreshUtil.IsMissingBiliJct(Config.COOKIE))
-                LogWarn("当前Cookie缺少bili_jct，部分请求可能被拒绝；请重新执行 BBDownT login 或在 -c 中补全Cookie。将继续尝试下载。");
-            Log("检测账号登录...");
+                LogWarn(T("当前Cookie缺少bili_jct，部分请求可能被拒绝；请重新执行 BBDownT login 或在 -c 中补全Cookie。将继续尝试下载。", "The cookie is missing bili_jct, so some requests may be rejected; run BBDownT login again or pass the full cookie with -c. Continuing anyway."));
+            Log(T("检测账号登录...", "Checking sign-in..."));
             if (!await CheckLogin())
             {
-                LogWarn("你尚未登录B站账号, 解析可能受到限制");
+                LogWarn(T("你尚未登录B站账号, 解析可能受到限制", "Not signed in to Bilibili; some content may be unavailable"));
             }
         }
 
-        Log("获取aid...");
+        Log(T("获取aid...", "Getting aid..."));
         string aidOri = await GetAvIdAsync(myOption.Url);
-        Log($"获取aid结束: {aidOri}");
+        Log(T($"获取aid结束: {aidOri}", $"Got aid: {aidOri}"));
 
         if (string.IsNullOrEmpty(aidOri))
         {
-            throw new Exception("输入有误");
+            throw new Exception(T("输入有误", "Invalid input"));
         }
         onAidResolved?.Invoke(aidOri);
 
-        Log("获取视频信息...");
+        Log(T("获取视频信息...", "Fetching video info..."));
         IFetcher fetcher = FetcherFactory.CreateFetcher(aidOri, myOption.UseIntlApi);
         VInfo? vInfo = null;
 
@@ -545,12 +547,12 @@ partial class Program
         catch (BilibiliApiException e) when (!myOption.UseIntlApi && aidOri.StartsWith("ep:", StringComparison.Ordinal)
             && !BilibiliApi.IsRateLimited(e.Code))
         {
-            LogWarn($"未找到此 EP 对应的番剧（{ErrorText.Describe(e)}），正在尝试按课程查找。");
+            LogWarn(T($"未找到此 EP 对应的番剧（{ErrorText.Describe(e)}），正在尝试按课程查找。", $"No bangumi found for this EP ({ErrorText.Describe(e)}); trying it as a course."));
 
             aidOri = "cheese:" + aidOri["ep:".Length..];
-            Log("新的 aid: " + aidOri);
+            Log(T("新的 aid: ", "New aid: ") + aidOri);
 
-            Log("获取视频信息...");
+            Log(T("获取视频信息...", "Fetching video info..."));
             fetcher = FetcherFactory.CreateFetcher(aidOri, myOption.UseIntlApi);
             try
             {
@@ -558,32 +560,32 @@ partial class Program
             }
             catch (BilibiliApiException course) when (!BilibiliApi.IsRateLimited(course.Code))
             {
-                LogWarn($"按课程查找也失败了（{ErrorText.Describe(course)}）。");
+                LogWarn(T($"按课程查找也失败了（{ErrorText.Describe(course)}）。", $"Course lookup failed too ({ErrorText.Describe(course)})."));
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e);
             }
         }
 
         string title = vInfo.Title;
         long pubTime = vInfo.PubTime;
-        LogColor("视频标题: " + title);
+        LogColor(T("视频标题: ", "Title: ") + title);
         if (pubTime != 0)
         {
-            Log("发布时间: " + FormatTimeStamp(pubTime, "yyyy-MM-dd HH:mm:ss zzz"));
+            Log(T("发布时间: ", "Published: ") + FormatTimeStamp(pubTime, "yyyy-MM-dd HH:mm:ss zzz"));
         }
         var bvid = vInfo.PagesInfo.FirstOrDefault()?.bvid;
         if (!string.IsNullOrEmpty(bvid) && !myOption.UseIntlApi)
         {
-            Log($"视频URL: https://www.bilibili.com/video/{bvid}/");
+            Log(T($"视频URL: https://www.bilibili.com/video/{bvid}/", $"Video URL: https://www.bilibili.com/video/{bvid}/"));
         }
         var mid = vInfo.PagesInfo.FirstOrDefault(p => !string.IsNullOrEmpty(p.ownerMid))?.ownerMid;
         if (!string.IsNullOrEmpty(mid))
         {
-            Log($"UP主页: https://space.bilibili.com/{mid}");
+            Log(T($"UP主页: https://space.bilibili.com/{mid}", $"Uploader: https://space.bilibili.com/{mid}"));
         }
 
         if (vInfo.IsSteinGate && myOption.UseTvApi)
         {
-            Log("视频为互动视频，暂时不支持tv下载，修改为默认下载");
+            Log(T("视频为互动视频，暂时不支持tv下载，修改为默认下载", "Interactive videos can't be downloaded via the TV API yet; using the default API"));
             myOption.UseTvApi = false;
         }
         string apiType = GetApiType(myOption);
@@ -625,7 +627,7 @@ partial class Program
     {
         // Compose legacy side effects here; the runner only owns page scheduling.
         List<string>? selectedPages = GetSelectedPages(myOption, vInfo);
-        Log($"共计 {vInfo.PagesInfo.Count} 个分P, 已选择：" + (selectedPages == null ? "ALL" : string.Join(",", selectedPages)));
+        Log(T($"共计 {vInfo.PagesInfo.Count} 个分P, 已选择：", $"Parts: {vInfo.PagesInfo.Count}, selected: ") + (selectedPages == null ? "ALL" : string.Join(",", selectedPages)));
 
         var plan = PageDownloadPlan.Create(
             vInfo, myOption, selectedPages, SinglePageDefaultSavePath, MultiPageDefaultSavePath);
@@ -636,7 +638,7 @@ partial class Program
 
         var useAidArchive = AudioLanguageSelection.UseAidArchive(myOption);
         if (myOption.SaveArchivesToFile && !useAidArchive)
-            Log("已选择配音版本，不读写默认配音的下载归档；常规混流模式按带语言后缀的输出文件检查是否已下载。");
+            Log(T("已选择配音版本，不读写默认配音的下载归档；常规混流模式按带语言后缀的输出文件检查是否已下载。", "A dubbing language is selected, so the download archive for the default audio is skipped; in regular mux mode, existing output files with the language suffix are checked instead."));
         try
         {
             await runner.RunAsync(plan.Pages, useAidArchive && ReadsMediaArchive(myOption), delay,
@@ -661,7 +663,7 @@ partial class Program
         }
         catch (Exception e) when (e is not OperationCanceledException || e is TaskCanceledException)
         {
-            LogWarn($"空降助手查询失败，跳过片段处理：{ErrorText.Describe(e)}");
+            LogWarn(T($"空降助手查询失败，跳过片段处理：{ErrorText.Describe(e)}", $"SponsorBlock lookup failed; skipping segments: {ErrorText.Describe(e)}"));
             return [];
         }
     }
@@ -709,7 +711,7 @@ partial class Program
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             {
-                LogDebug("清理封面失败: {0}", ex.Message);
+                LogDebug(T("清理封面失败: {0}", "Failed to clean up cover: {0}"), ex.Message);
             }
         }
     }
@@ -747,7 +749,7 @@ partial class Program
                 : await AudioLanguageSelection.FetchAsync(requestedAudioLanguage, language => FetchTracks(language));
             if (!myOption.SubOnly && !myOption.UseIntlApi)
             {
-                LogDebug("尝试获取章节信息...");
+                LogDebug(T("尝试获取章节信息...", "Fetching chapters..."));
                 p.points = await FetchPointsAsync(p.cid, p.aid);
             }
 
@@ -789,7 +791,7 @@ partial class Program
             var parsedResult = myOption.SubOnly ? new ParsedResult()
                 : languageTracks ?? await FetchTracks(null);
             if (StopPreviewDownload(myOption, parsedResult)) return DownloadPageOutcome.Failed;
-            if (parsedResult.IsPreviewOnly) LogWarn("当前接口仅提供试看片段。");
+            if (parsedResult.IsPreviewOnly) LogWarn(T("当前接口仅提供试看片段。", "This API only returns a preview clip."));
 
             //处理封面&&字幕
             if (!myOption.OnlyShowInfo)
@@ -807,8 +809,8 @@ partial class Program
                 {
                     foreach (Subtitle s in subtitleInfo)
                     {
-                        Log($"下载字幕 {s.lan} => {SubUtil.GetSubtitleCode(s.lan).Item2}...");
-                        LogDebug("下载：{0}", s.url);
+                        Log(T($"下载字幕 {s.lan} => {SubUtil.GetSubtitleCode(s.lan).Item2}...", $"Downloading subtitles {s.lan} => {SubUtil.GetSubtitleCode(s.lan).Item2}..."));
+                        LogDebug(T("下载：{0}", "Downloading: {0}"), s.url);
                         await SubUtil.SaveSubtitleAsync(s.url, s.path);
                         if (myOption.SubOnly && File.Exists(s.path) && File.ReadAllText(s.path) != "")
                         {
@@ -843,11 +845,11 @@ partial class Program
             var skipSegments = sponsorAction is not (SponsorAction.Chapter or SponsorAction.Cut) ? [] : await FindSkipSegmentsAsync(myOption, p, vInfo.PagesInfo.Count == 1);
             if (skipSegments.Count > 0 && sponsorAction == SponsorAction.Chapter)
             {
-                Log($"空降助手：{SponsorSegments.Describe(skipSegments)}，写成章节");
+                Log(T($"空降助手：{SponsorSegments.Describe(skipSegments)}，写成章节", $"SponsorBlock: {SponsorSegments.Describe(skipSegments)}, written as chapters"));
                 p.points = SponsorSegments.MergeIntoChapters(p.points, skipSegments, p.dur);
             }
             var cutSegments = sponsorAction == SponsorAction.Cut ? skipSegments : [];
-            if (cutSegments.Count > 0) Log($"空降助手：{SponsorSegments.Describe(cutSegments)}，合并后剪掉");
+            if (cutSegments.Count > 0) Log(T($"空降助手：{SponsorSegments.Describe(cutSegments)}，合并后剪掉", $"SponsorBlock: {SponsorSegments.Describe(cutSegments)}, cut after muxing"));
 
             if (Config.DEBUG_LOG)
             {
@@ -870,7 +872,7 @@ partial class Program
             bool MuxAndCleanUp(string savePath, string videoPath, string audioPath, List<AudioMaterial> audioMaterial,
                 bool useMp4box, bool isHevc)
             {
-                Log($"开始合并音视频{(subtitleInfo.Any() ? "和字幕" : "")}...");
+                Log(T($"开始合并音视频{(subtitleInfo.Any() ? "和字幕" : "")}...", $"Muxing video and audio{(subtitleInfo.Any() ? " with subtitles" : "")}..."));
                 var muxed = MediaOutput.Write(savePath, staged =>
                 {
                     var code = BBDownTMuxer.MuxAV(useMp4box, videoPath, audioPath, audioMaterial, staged,
@@ -887,11 +889,11 @@ partial class Program
                 });
                 if (!muxed)
                 {
-                    LogError("合并失败");
+                    LogError(T("合并失败", "Muxing failed"));
                     return false;
                 }
                 OutputOwnership.Default.Record(savePath, p);
-                Log("清理临时文件...");
+                Log(T("清理临时文件...", "Cleaning up temporary files..."));
                 Thread.Sleep(200);
                 MediaOutput.DeleteInput(videoPath, savePath);
                 MediaOutput.DeleteInput(audioPath, savePath);
@@ -912,12 +914,12 @@ partial class Program
             {
                 if (parsedResult.VideoTracks.Count == 0)
                 {
-                    LogWarn("没有找到符合要求的视频流");
+                    LogWarn(T("没有找到符合要求的视频流", "No matching video stream found"));
                     if (myOption.VideoOnly) return DownloadPageOutcome.Failed;
                 }
                 if (parsedResult.AudioTracks.Count == 0)
                 {
-                    LogWarn("没有找到符合要求的音频流");
+                    LogWarn(T("没有找到符合要求的音频流", "No matching audio stream found"));
                     if (myOption.AudioOnly) return DownloadPageOutcome.Failed;
                 }
 
@@ -986,7 +988,7 @@ partial class Program
                         downloadDanmakuFormats, relatedTask, RecordSavePath) is { } exclusiveOutcome)
                     return exclusiveOutcome;
 
-                Log($"已选择的流:");
+                Log(T($"已选择的流:", $"Selected streams:"));
                 PrintSelectedTrackInfo(selectedVideo, selectedAudio, p.dur);
 
                 //处理PCDN
@@ -994,7 +996,7 @@ partial class Program
 
                 if (cachedOutput is not null)
                 {
-                    Log($"{cachedOutput}已存在, 跳过下载...");
+                    Log(T($"{cachedOutput}已存在, 跳过下载...", $"{cachedOutput} already exists, skipping download..."));
                     relatedTask?.AddSavePath(cachedOutput);
                     CleanUpPageFiles();
                     return DownloadPageOutcome.AlreadyExists;
@@ -1008,10 +1010,10 @@ partial class Program
                     {
                         if (ResolveMp4box() is null)
                         {
-                            LogError("检测到杜比视界清晰度且您的ffmpeg版本小于5.0, 需要mp4box混流, 但找不到可执行的mp4box文件");
+                            LogError(T("检测到杜比视界清晰度且您的ffmpeg版本小于5.0, 需要mp4box混流, 但找不到可执行的mp4box文件", "Dolby Vision needs MP4Box for muxing with ffmpeg older than 5.0, but no MP4Box executable was found"));
                             return DownloadPageOutcome.Failed;
                         }
-                        LogWarn($"检测到杜比视界清晰度且您的ffmpeg版本小于5.0,将使用mp4box混流...");
+                        LogWarn(T($"检测到杜比视界清晰度且您的ffmpeg版本小于5.0,将使用mp4box混流...", $"Dolby Vision with ffmpeg older than 5.0; muxing with MP4Box..."));
                         useMp4box = true;
                     }
                 }
@@ -1022,7 +1024,7 @@ partial class Program
                     var videoTrack = selectedVideo;
                     mainTracks.Add(config =>
                     {
-                        Log($"开始下载P{p.index}视频...");
+                        Log(T($"开始下载P{p.index}视频...", $"Downloading P{p.index} video..."));
                         return DownloadTrackAsync(videoTrack.baseUrl, videoPath, config, video: true,
                             resourceIdentity: GetTrackResumeIdentity(p, apiType, "video", video: videoTrack));
                     });
@@ -1033,7 +1035,7 @@ partial class Program
                     var audioTrack = selectedAudio;
                     mainTracks.Add(config =>
                     {
-                        Log($"开始下载P{p.index}音频...");
+                        Log(T($"开始下载P{p.index}音频...", $"Downloading P{p.index} audio..."));
                         return DownloadTrackAsync(audioTrack.baseUrl, audioPath, config, video: false,
                             resourceIdentity: GetTrackResumeIdentity(p, apiType, "audio", audio: audioTrack, variant: actualAudioLanguage));
                     });
@@ -1043,7 +1045,7 @@ partial class Program
                 if (selectedBackgroundAudio != null)
                 {
                     var backgroundPath = $"{p.DownloadId}/{p.DownloadId}.{p.cid}.P{p.index}.back_ground.m4a";
-                    Log($"开始下载P{p.index}背景配音...");
+                    Log(T($"开始下载P{p.index}背景配音...", $"Downloading P{p.index} background audio..."));
                     await DownloadTrackAsync(selectedBackgroundAudio.baseUrl, backgroundPath, downloadConfig, video: false,
                         resourceIdentity: GetTrackResumeIdentity(p, apiType, "background-audio", audio: selectedBackgroundAudio,
                             variant: actualAudioLanguage));
@@ -1056,7 +1058,7 @@ partial class Program
                     {
                         var roleAudio = role.audio.ElementAtOrDefault(aIndex) ?? role.audio.FirstOrDefault();
                         if (roleAudio is null) continue;
-                        Log($"开始下载P{p.index}配音[{role.title}]...");
+                        Log(T($"开始下载P{p.index}配音[{role.title}]...", $"Downloading P{p.index} dubbing [{role.title}]..."));
                         await DownloadTrackAsync(roleAudio.baseUrl, role.path, downloadConfig, video: false,
                             resourceIdentity: GetTrackResumeIdentity(p, apiType, "role-audio", audio: roleAudio,
                                 variant: (actualAudioLanguage ?? "") + ":" + role.title + ":" + role.personName));
@@ -1064,7 +1066,7 @@ partial class Program
                     }
                 }
 
-                Log($"下载P{p.index}完毕");
+                Log(T($"下载P{p.index}完毕", $"Downloaded P{p.index}"));
                 if (!parsedResult.VideoTracks.Any()) videoPath = "";
                 if (!parsedResult.AudioTracks.Any()) audioPath = "";
                 if (myOption.SkipMux)
@@ -1082,7 +1084,7 @@ partial class Program
             {
                 if (!CanUseProgressiveStream(myOption))
                 {
-                    LogError("当前接口仅返回包含音视频的合并流，无法分别下载主视频流和主音频流");
+                    LogError(T("当前接口仅返回包含音视频的合并流，无法分别下载主视频流和主音频流", "This API only returns combined audio/video streams, so video and audio can't be downloaded separately"));
                     return DownloadPageOutcome.Failed;
                 }
                 if (ShouldPromptTrackSelection(myOption) && !selected)
@@ -1097,11 +1099,11 @@ partial class Program
                 parsedResult.VideoTracks = SortTracks(parsedResult.VideoTracks, dfnPriority, encodingPriority, myOption.VideoAscending, myOption.EncodingPriorityFirst);
                 var clips = parsedResult.Clips;
 
-                Log($"共计{parsedResult.VideoTracks.Count}条流(共有{clips.Count}个分段).");
+                Log(T($"共计{parsedResult.VideoTracks.Count}条流(共有{clips.Count}个分段).", $"Streams: {parsedResult.VideoTracks.Count} ({clips.Count} segments)"));
                 int index = 0;
                 foreach (var v in parsedResult.VideoTracks)
                 {
-                    LogColor($"{index++}. [{v.dfn}] [{v.res}] [{v.codecs}] [{v.fps}] [~{v.size / 1024 / v.dur * 8:00} kbps] [{FormatFileSize(v.size)}]".Replace("[] ", ""), false);
+                    LogColor($"{index++}. [{QualityNames.Display(v.dfn)}] [{v.res}] [{v.codecs}] [{v.fps}] [~{v.size / 1024 / v.dur * 8:00} kbps] [{FormatFileSize(v.size)}]".Replace("[] ", ""), false);
                     if (myOption.OnlyShowInfo)
                     {
                         clips.ForEach(Console.WriteLine);
@@ -1125,7 +1127,7 @@ partial class Program
                     return exclusiveOutcome;
                 if (cachedOutput is not null)
                 {
-                    Log($"{cachedOutput}已存在, 跳过下载...");
+                    Log(T($"{cachedOutput}已存在, 跳过下载...", $"{cachedOutput} already exists, skipping download..."));
                     relatedTask?.AddSavePath(cachedOutput);
                     CleanUpPageFiles();
                     return DownloadPageOutcome.AlreadyExists;
@@ -1137,13 +1139,13 @@ partial class Program
                     var link = clips[i];
                     videoPath = $"{p.DownloadId}/{p.DownloadId}.P{p.index}.{p.cid}.{i.ToString(pad)}.mp4";
                     files.Add(videoPath);
-                    Log($"开始下载P{p.index}视频, 片段({(i + 1).ToString(pad)}/{clips.Count})...");
+                    Log(T($"开始下载P{p.index}视频, 片段({(i + 1).ToString(pad)}/{clips.Count})...", $"Downloading P{p.index} video, segment {(i + 1).ToString(pad)}/{clips.Count}..."));
                     await DownloadTrackAsync(link, videoPath, downloadConfig, video: true,
                         resourceIdentity: GetTrackResumeIdentity(p, apiType, "progressive-video",
                             video: parsedResult.VideoTracks.FirstOrDefault(), variant: i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
                 }
-                Log($"下载P{p.index}完毕");
-                Log("开始合并分段...");
+                Log(T($"下载P{p.index}完毕", $"Downloaded P{p.index}"));
+                Log(T("开始合并分段...", "Merging segments..."));
                 videoPath = $"{p.DownloadId}/{p.DownloadId}.P{p.index}.{p.cid}.mp4";
                 BBDownTMuxer.MergeFLV(files.ToArray(), videoPath);
                 if (myOption.SkipMux)
@@ -1157,8 +1159,8 @@ partial class Program
             }
             else
             {
-                if (BilibiliApi.GetError(parsedResult.WebJsonString, "获取播放地址") is { } playError) throw playError;
-                LogError("解析此分P失败(建议--debug查看详细信息)");
+                if (BilibiliApi.GetError(parsedResult.WebJsonString, T("获取播放地址", "Fetching playback URL")) is { } playError) throw playError;
+                LogError(T("解析此分P失败(建议--debug查看详细信息)", "Failed to parse this part (use --debug for details)"));
                 if (parsedResult.WebJsonString.Length < 100)
                 {
                     LogError(parsedResult.WebJsonString);
@@ -1175,7 +1177,7 @@ partial class Program
         catch (Exception ex) when (pageRetry.TryGetDelay(ex, out retryDelay))
         {
             LogError(ErrorText.Describe(ex));
-            LogWarn($"下载出现异常，{retryDelay.TotalSeconds:0}秒后重新解析此分P并续传...");
+            LogWarn(T($"下载出现异常，{retryDelay.TotalSeconds:0}秒后重新解析此分P并续传...", $"Download error; re-fetching this part and resuming in {retryDelay.TotalSeconds:0}s..."));
             await Task.Delay(retryDelay);
             goto downloadPage;
         }
@@ -1185,7 +1187,7 @@ partial class Program
     {
         if (!result.IsPreviewOnly || option.OnlyShowInfo || option.SubOnly || option.CoverOnly || option.DanmakuOnly)
             return false;
-        LogError("当前接口仅返回试看片段，已停止下载；请检查登录状态和会员权限。");
+        LogError(T("当前接口仅返回试看片段，已停止下载；请检查登录状态和会员权限。", "This API only returned a preview clip, so the download was stopped; check your sign-in and premium status."));
         return true;
     }
 
@@ -1213,19 +1215,19 @@ partial class Program
         var coverUrl = string.IsNullOrEmpty(pic) ? p.cover : pic;
         if (string.IsNullOrWhiteSpace(coverUrl))
         {
-            LogWarn("当前视频没有可下载的封面");
+            LogWarn(T("当前视频没有可下载的封面", "This video has no cover to download"));
             return DownloadPageOutcome.Failed;
         }
         if (myOption.OnlyShowInfo)
         {
-            Log($"封面地址: {coverUrl}");
+            Log(T($"封面地址: {coverUrl}", $"Cover URL: {coverUrl}"));
             return DownloadPageOutcome.InfoOnly;
         }
         var coverPath = Path.ChangeExtension(outputPath(), GetCoverExtension(coverUrl));
         await DownloadFileAsync(coverUrl, coverPath, ArtifactDownloadConfig(myOption, relatedTask));
         if (!IsUsableArtifact(coverPath))
         {
-            LogWarn("封面下载未生成有效文件");
+            LogWarn(T("封面下载未生成有效文件", "Cover download produced no valid file"));
             return DownloadPageOutcome.Failed;
         }
         recordSavePath(coverPath);
@@ -1240,7 +1242,7 @@ partial class Program
     {
         var xmlPath = Path.ChangeExtension(savePath, ".xml");
         var assPath = OutputPathPolicy.ResolveArtifact(Path.ChangeExtension(savePath, ".ass"), myOption.RestrictedOutputRoot);
-        Log("正在下载弹幕Xml文件");
+        Log(T("正在下载弹幕Xml文件", "Downloading danmaku XML"));
         await DownloadFileAsync($"https://comment.bilibili.com/{cid}.xml", xmlPath, ArtifactDownloadConfig(myOption, relatedTask));
         return await SaveDanmakuAsync(xmlPath, assPath, formats, recordSavePath);
     }
@@ -1253,17 +1255,17 @@ partial class Program
         var saved = true;
         if (danmakus == null)
         {
-            LogWarn(keepXml ? "弹幕Xml解析失败, 已保留原始Xml" : "弹幕Xml解析失败, 未生成Ass");
+            LogWarn(keepXml ? T("弹幕Xml解析失败, 已保留原始Xml", "Failed to parse danmaku XML; kept the original XML") : T("弹幕Xml解析失败, 未生成Ass", "Failed to parse danmaku XML; no ASS file generated"));
             saved = keepXml && !formats.Contains(BBDownTDanmakuFormat.Ass) && IsUsableArtifact(xmlPath);
         }
         else if (danmakus.Length == 0)
         {
-            Log("当前视频没有弹幕, 删除Xml...");
+            Log(T("当前视频没有弹幕, 删除Xml...", "This video has no danmaku; deleting the XML..."));
             File.Delete(xmlPath);
         }
         else if (formats.Contains(BBDownTDanmakuFormat.Ass))
         {
-            Log("正在保存弹幕Ass文件...");
+            Log(T("正在保存弹幕Ass文件...", "Saving danmaku ASS file..."));
             await DanmakuUtil.SaveAsAssAsync(danmakus, assPath);
             if (IsUsableArtifact(assPath)) recordSavePath(assPath);
         }
@@ -1345,7 +1347,7 @@ partial class Program
         Console.ForegroundColor = ConsoleColor.White;
         if (header is not null) Console.WriteLine(header);
         Console.Write($"{(Config.DEBUG_LOG ? RedactSensitiveText(e.ToString()) : description)}{Environment.NewLine}");
-        if (ErrorText.SuggestsUpdate(e)) Console.Write("请尝试升级到最新版本后重试!");
+        if (ErrorText.SuggestsUpdate(e)) Console.Write(T("请尝试升级到最新版本后重试!", "Try updating to the latest version and try again!"));
         Console.ResetColor();
         Console.WriteLine();
         return description;
@@ -1508,7 +1510,7 @@ partial class Program
     }
 
     private const string PagePaddingPrefix = "pageNumberWithZero:";
-    private const string InvalidPagePadding = "分P序号补零宽度必须是 1 到 10 的整数";
+    private static string InvalidPagePadding => T("分P序号补零宽度必须是 1 到 10 的整数", "Part number padding width must be an integer from 1 to 10");
 
     private static int? PageNumberWidth(string key)
         => int.TryParse(key[PagePaddingPrefix.Length..], NumberStyles.None, CultureInfo.InvariantCulture, out var width)

@@ -2,6 +2,7 @@
 using BBDownT.Core.Util;
 using System.Text.Json;
 using static BBDownT.Core.Util.HTTPUtil;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core.Fetcher;
 
@@ -20,7 +21,7 @@ public class SpaceVideoFetcher : IFetcher
         // using the live API can bypass w_rid
         string userInfoApi = $"https://api.live.bilibili.com/live_user/v1/Master/info?uid={id}";
         using var userInfo = JsonDocument.Parse(await fetch(userInfoApi));
-        string userName = SanitizeUploaderName(BilibiliApi.ReadPayload(userInfo.RootElement, "获取UP主信息").GetProperty("info").GetProperty("uname").ToString());
+        string userName = SanitizeUploaderName(BilibiliApi.ReadPayload(userInfo.RootElement, T("获取UP主信息", "Fetching uploader info")).GetProperty("info").GetProperty("uname").ToString());
         int pageSize = 50;
         int pageNumber = 1;
         await WbiKey.EnsureAsync(fetch);
@@ -37,7 +38,7 @@ public class SpaceVideoFetcher : IFetcher
         return new SpaceVideoInfo
         {
             Title = userName,
-            Desc = "投稿视频链接清单",
+            Desc = T("投稿视频链接清单", "List of upload links"),
             Pic = "",
             PubTime = 0,
             PagesInfo = [],
@@ -53,7 +54,7 @@ public class SpaceVideoFetcher : IFetcher
         api = $"https://api.bilibili.com/x/space/wbi/arc/search?{api}";
         string json = await fetch(api);
         using var infoJson = JsonDocument.Parse(json);
-        var data = BilibiliApi.ReadPayload(infoJson.RootElement, "获取UP主投稿列表");
+        var data = BilibiliApi.ReadPayload(infoJson.RootElement, T("获取UP主投稿列表", "Fetching uploader's uploads"));
         foreach (var page in data.GetProperty("list").GetProperty("vlist").EnumerateArray())
         {
             urls.Add($"https://www.bilibili.com/video/av{page.GetProperty("aid")}");

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using static BBDownT.Core.Logger;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core.Util;
 
@@ -20,11 +21,11 @@ internal static class WbiKey
         {
             using var nav = JsonDocument.Parse(await fetch(NavApi));
             if (!TryUpdate(nav.RootElement))
-                LogWarn("获取WBI签名密钥失败：接口未返回密钥，相关请求可能被拒绝");
+                LogWarn(T("获取WBI签名密钥失败：接口未返回密钥，相关请求可能被拒绝", "Couldn't get the WBI signing key: the API returned none. Some requests may be rejected"));
         }
         catch (Exception error)
         {
-            LogWarn($"获取WBI签名密钥失败：{ErrorText.Describe(error)}，相关请求可能被拒绝");
+            LogWarn(T($"获取WBI签名密钥失败：{ErrorText.Describe(error)}，相关请求可能被拒绝", $"Couldn't get the WBI signing key: {ErrorText.Describe(error)}. Some requests may be rejected"));
         }
     }
 

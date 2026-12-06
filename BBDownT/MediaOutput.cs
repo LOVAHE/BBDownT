@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -44,7 +45,7 @@ internal static class MediaOutput
         }
         catch (IOException ex) when (IsLockConflict(ex))
         {
-            throw new IOException($"另一个BBDownT进程正在写入{destination}", ex);
+            throw new IOException(T($"另一个BBDownT进程正在写入{destination}", $"Another BBDownT process is writing to {destination}"), ex);
         }
     }
 

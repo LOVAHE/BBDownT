@@ -10,6 +10,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Linq;
 using BBDownT.Core.Util;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -34,7 +35,7 @@ internal static class BBDownTLoginUtil
                     break;
                 case QrLoginStatus.Expired:
                 case QrLoginStatus.Success: return status;
-                default: throw new InvalidOperationException("登录接口返回了未知扫码状态");
+                default: throw new InvalidOperationException(T("登录接口返回了未知扫码状态", "The login API returned an unknown QR code status"));
             }
         }
         return QrLoginStatus.Waiting;
@@ -82,7 +83,7 @@ internal static class BBDownTLoginUtil
         using var data = generator.CreateQrCode(url, QRCodeGenerator.ECCLevel.Q);
         using var png = new PngByteQRCode(data);
         await File.WriteAllBytesAsync("qrcode.png", png.GetGraphic(7));
-        Log("生成二维码成功: qrcode.png, 请打开并扫描, 或扫描打印的二维码");
+        Log(T("生成二维码成功: qrcode.png, 请打开并扫描, 或扫描打印的二维码", "QR code saved to qrcode.png. Open and scan it, or scan the one printed below"));
         PrintQrCode(data);
     }
 
@@ -136,12 +137,12 @@ internal static class BBDownTLoginUtil
         try
         {
             AuthenticatedWebProfileStore.Configure(Program.APP_DIR);
-            Log("获取登录地址...");
+            Log(T("获取登录地址...", "Getting the login URL..."));
             string loginUrl = "https://passport.bilibili.com/x/passport-login/web/qrcode/generate?source=main-fe-header";
             using var qrDocument = JsonDocument.Parse(await HTTPUtil.GetAuthenticatedWebSourceAsync(loginUrl));
-            string url = BilibiliApi.ReadPayload(qrDocument.RootElement, "获取登录二维码").GetProperty("url").ToString();
+            string url = BilibiliApi.ReadPayload(qrDocument.RootElement, T("获取登录二维码", "Getting login QR code")).GetProperty("url").ToString();
             string qrcodeKey = GetQueryString("qrcode_key", url);
-            Log("生成二维码...");
+            Log(T("生成二维码...", "Generating the QR code..."));
             await ShowQrCodeAsync(url);
             qrCodeWritten = true;
             LoginStatusResult loginStatus = default;
@@ -149,18 +150,18 @@ internal static class BBDownTLoginUtil
             {
                 loginStatus = await GetLoginStatusAsync(qrcodeKey);
                 return ReadWebQrStatus(loginStatus.ResponseBody);
-            }, Task.Delay, TimeSpan.FromSeconds(1), () => Log("扫码成功, 请确认..."));
-            if (status == QrLoginStatus.Expired) { LogColor("二维码已过期, 请重新执行登录指令."); return 1; }
+            }, Task.Delay, TimeSpan.FromSeconds(1), () => Log(T("扫码成功, 请确认...", "Scanned. Confirm the login on your phone...")));
+            if (status == QrLoginStatus.Expired) { LogColor(T("二维码已过期, 请重新执行登录指令.", "The QR code has expired. Run the login command again.")); return 1; }
             using var loginDoc = JsonDocument.Parse(loginStatus.ResponseBody);
-            var loginData = BilibiliApi.ReadPayload(loginDoc.RootElement, "完成登录");
+            var loginData = BilibiliApi.ReadPayload(loginDoc.RootElement, T("完成登录", "Completing login"));
             string cc = loginData.GetProperty("url").ToString();
             string? refreshToken = loginData.TryGetProperty("refresh_token", out var refreshTokenElement)
                 ? refreshTokenElement.GetString() : null;
             var cookie = BBDownTCookieRefreshUtil.NormalizeLoginCookie(cc, refreshToken, loginStatus.SetCookieHeaders);
             if (!BBDownTCookieRefreshUtil.HasRequiredLoginCookies(cookie))
-                throw new InvalidOperationException("登录响应缺少SESSDATA或bili_jct，未覆盖现有Cookie文件。");
+                throw new InvalidOperationException(T("登录响应缺少SESSDATA或bili_jct，未覆盖现有Cookie文件。", "The login response is missing SESSDATA or bili_jct; the existing Cookie file was not overwritten."));
             await SaveLoginDataAsync(Path.Combine(Program.APP_DIR, "BBDownT.data"), cookie);
-            Log("登录成功");
+            Log(T("登录成功", "Logged in"));
             return 0;
         }
         catch (Exception e) { LogError(ErrorText.Describe(e)); return 1; }
@@ -175,14 +176,14 @@ internal static class BBDownTLoginUtil
             string loginUrl = "https://passport.snm0516.aisee.tv/x/passport-tv-login/qrcode/auth_code";
             string pollUrl = "https://passport.bilibili.com/x/passport-tv-login/qrcode/poll";
             var parms = GetTVLoginParms();
-            Log("获取登录地址...");
+            Log(T("获取登录地址...", "Getting the login URL..."));
             byte[] responseArray = await (await HTTPUtil.AppHttpClient.PostAsync(loginUrl, new FormUrlEncodedContent(parms.ToDictionary()))).Content.ReadAsByteArrayAsync();
             string web = Encoding.UTF8.GetString(responseArray);
             using var qrDocument = JsonDocument.Parse(web);
-            var qrData = BilibiliApi.ReadPayload(qrDocument.RootElement, "获取登录二维码");
+            var qrData = BilibiliApi.ReadPayload(qrDocument.RootElement, T("获取登录二维码", "Getting login QR code"));
             string url = qrData.GetProperty("url").ToString();
             string authCode = qrData.GetProperty("auth_code").ToString();
-            Log("生成二维码...");
+            Log(T("生成二维码...", "Generating the QR code..."));
             await ShowQrCodeAsync(url);
             qrCodeWritten = true;
             parms.Set("auth_code", authCode);
@@ -194,12 +195,12 @@ internal static class BBDownTLoginUtil
                 responseArray = await (await HTTPUtil.AppHttpClient.PostAsync(pollUrl, new FormUrlEncodedContent(parms.ToDictionary()))).Content.ReadAsByteArrayAsync();
                 web = Encoding.UTF8.GetString(responseArray);
                 return ReadTvQrStatus(web);
-            }, Task.Delay, TimeSpan.FromSeconds(1), () => Log("扫码成功, 请确认..."));
-            if (status == QrLoginStatus.Expired) { LogColor("二维码已过期, 请重新执行登录指令."); return 1; }
+            }, Task.Delay, TimeSpan.FromSeconds(1), () => Log(T("扫码成功, 请确认...", "Scanned. Confirm the login on your phone...")));
+            if (status == QrLoginStatus.Expired) { LogColor(T("二维码已过期, 请重新执行登录指令.", "The QR code has expired. Run the login command again.")); return 1; }
             using var loginDoc = JsonDocument.Parse(web);
-            string cc = BilibiliApi.ReadPayload(loginDoc.RootElement, "完成登录").GetProperty("access_token").ToString();
+            string cc = BilibiliApi.ReadPayload(loginDoc.RootElement, T("完成登录", "Completing login")).GetProperty("access_token").ToString();
             await SaveLoginDataAsync(Path.Combine(Program.APP_DIR, "BBDownTTV.data"), "access_token=" + cc);
-            Log("登录成功");
+            Log(T("登录成功", "Logged in"));
             return 0;
         }
         catch (Exception e) { LogError(ErrorText.Describe(e)); return 1; }
@@ -209,7 +210,7 @@ internal static class BBDownTLoginUtil
     internal static QrLoginStatus ReadWebQrStatus(string responseBody)
     {
         using var document = JsonDocument.Parse(responseBody);
-        return ReadQrStatus(BilibiliApi.ReadPayload(document.RootElement, "查询扫码状态"), "86101");
+        return ReadQrStatus(BilibiliApi.ReadPayload(document.RootElement, T("查询扫码状态", "Checking QR code status")), "86101");
     }
 
     internal static QrLoginStatus ReadTvQrStatus(string responseBody)
@@ -227,8 +228,8 @@ internal static class BBDownTLoginUtil
             "0" => QrLoginStatus.Success,
             "86090" => QrLoginStatus.Scanned,
             "86038" => QrLoginStatus.Expired,
-            _ => throw BilibiliApi.GetError(status, "查询扫码状态")
-                ?? new InvalidOperationException("登录接口返回了未知扫码状态")
+            _ => throw BilibiliApi.GetError(status, T("查询扫码状态", "Checking QR code status"))
+                ?? new InvalidOperationException(T("登录接口返回了未知扫码状态", "The login API returned an unknown QR code status"))
         };
     }
 
@@ -237,7 +238,7 @@ internal static class BBDownTLoginUtil
         try { File.Delete("qrcode.png"); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            LogWarn($"删除qrcode.png失败：{ErrorText.Describe(e)}");
+            LogWarn(T($"删除qrcode.png失败：{ErrorText.Describe(e)}", $"Couldn't delete qrcode.png: {ErrorText.Describe(e)}"));
         }
     }
 

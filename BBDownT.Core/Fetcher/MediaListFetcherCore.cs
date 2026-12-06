@@ -2,6 +2,7 @@ using System.Text.Json;
 using BBDownT.Core.Entity;
 using BBDownT.Core.Util;
 using static BBDownT.Core.Entity.Entity;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core.Fetcher;
 
@@ -22,7 +23,7 @@ internal static class MediaListFetcherCore
         JsonElement infoData;
         try
         {
-            infoData = BilibiliApi.ReadPayload(infoJson.RootElement, $"获取{displayName}信息");
+            infoData = BilibiliApi.ReadPayload(infoJson.RootElement, T($"获取{displayName}信息", $"Fetching {displayName} info"));
         }
         catch (BilibiliApiException error) when (fallback is not null && !BilibiliApi.IsRateLimited(error.Code))
         {
@@ -52,7 +53,7 @@ internal static class MediaListFetcherCore
             var listApi = $"https://api.bilibili.com/x/v2/medialist/resource/list?type={type}&oid={oid}&otype=2&biz_id={bizId}{bvidParameter}&with_current=true&mobi_app=web&ps=20&direction=false&sort_field=1&tid=0&desc={descending.ToString().ToLowerInvariant()}";
             var listJsonText = await fetch(listApi);
             using var listJson = JsonDocument.Parse(listJsonText);
-            var listData = BilibiliApi.ReadPayload(listJson.RootElement, $"获取{displayName}视频列表");
+            var listData = BilibiliApi.ReadPayload(listJson.RootElement, T($"获取{displayName}视频列表", $"Fetching {displayName} videos"));
 
             hasMore = listData.GetProperty("has_more").GetBoolean();
             foreach (var media in listData.GetProperty("media_list").EnumerateArray())

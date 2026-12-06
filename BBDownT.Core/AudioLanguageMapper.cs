@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BBDownT.Core.Entity;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core;
 
@@ -13,7 +14,8 @@ internal static class AudioLanguageMapper
         if (!string.IsNullOrEmpty(requestedLanguage)
             && !string.Equals(current, requestedLanguage, StringComparison.OrdinalIgnoreCase))
             throw new AudioLanguageUnavailableException(
-                $"接口未返回所选配音 {requestedLanguage}（返回：{current ?? "未标明"}），已停止下载，避免保存错误版本");
+                T($"接口未返回所选配音 {requestedLanguage}（返回：{current ?? "未标明"}），已停止下载，避免保存错误版本",
+                    $"The API didn't return the selected dubbing {requestedLanguage} (got: {current ?? "unspecified"}). Stopped to avoid saving the wrong version"));
 
         if (!string.IsNullOrEmpty(current))
         {

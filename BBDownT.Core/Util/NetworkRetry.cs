@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Authentication;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core.Util;
 
@@ -67,8 +68,9 @@ internal static class NetworkRetry
                         : retryAfter > MaximumRetryAfter ? MaximumRetryAfter : retryAfter;
                     if (retryAfter > wait) wait = retryAfter;
                 }
-                log($"{operation}遇到临时网络错误，重试 {attempt + 1}/{delays.Count}，"
-                    + $"等待 {wait.TotalSeconds:0.###} 秒：{ErrorText.Describe(error)}");
+                log(UiText.T($"{operation}遇到临时网络错误，重试 {attempt + 1}/{delays.Count}，"
+                    + $"等待 {wait.TotalSeconds:0.###} 秒：{ErrorText.Describe(error)}",
+                    $"{operation} hit a temporary network error. Retry {attempt + 1}/{delays.Count} in {wait.TotalSeconds:0.###}s: {ErrorText.Describe(error)}"));
                 await delay(wait, cancellationToken);
             }
         }

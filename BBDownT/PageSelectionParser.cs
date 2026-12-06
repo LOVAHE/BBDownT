@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -105,7 +106,8 @@ internal static class PageSelectionParser
     private static ArgumentException InvalidSelection(string selection, int pageCount)
     {
         return new ArgumentException(
-            $"分P参数无效: {selection}。请输入 1-{pageCount}、范围、逗号列表、LAST/LATEST/NEW 或 ALL。",
+            T($"分P参数无效: {selection}。请输入 1-{pageCount}、范围、逗号列表、LAST/LATEST/NEW 或 ALL。",
+                $"Invalid part selection: {selection}. Use 1-{pageCount}, a range, a comma-separated list, LAST/LATEST/NEW or ALL."),
             nameof(selection));
     }
 }

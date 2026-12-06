@@ -1,5 +1,6 @@
 using BBDownT.Core.Entity;
 using static BBDownT.Core.Util.HTTPUtil;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core.Fetcher;
 
@@ -17,7 +18,7 @@ public class SeriesListFetcher : IFetcher
             type: 5,
             descending: true,
             includeBvid: true,
-            displayName: "系列",
+            displayName: T("系列", "series"),
             url => GetWebSourceAsync(url));
     }
 }

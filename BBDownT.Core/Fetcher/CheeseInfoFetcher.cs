@@ -3,6 +3,7 @@ using BBDownT.Core.Util;
 using System.Text.Json;
 using static BBDownT.Core.Entity.Entity;
 using static BBDownT.Core.Util.HTTPUtil;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core.Fetcher;
 
@@ -15,7 +16,7 @@ public class CheeseInfoFetcher : IFetcher
         string api = $"https://api.bilibili.com/pugv/view/web/season?ep_id={id}";
         string json = await GetWebSourceAsync(api);
         using var infoJson = JsonDocument.Parse(json);
-        var data = BilibiliApi.ReadPayload(infoJson.RootElement, "获取课程信息");
+        var data = BilibiliApi.ReadPayload(infoJson.RootElement, T("获取课程信息", "Fetching course info"));
         string cover = data.GetProperty("cover").ToString();
         string title = data.GetProperty("title").ToString();
         string desc = data.GetProperty("subtitle").ToString();

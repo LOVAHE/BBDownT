@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using BBDownT.Core;
 using BBDownT.Core.Util;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -31,13 +32,15 @@ internal static class SpaceBatchDownload
     internal static string? ValidateOptions(MyOption option)
     {
         if (option.DelayPerVideo < 0 || option.DelayPerVideo > MaxDelaySeconds)
-            return $"DelayPerVideo（--delay-per-video）必须是0到{MaxDelaySeconds}之间的整数秒数";
+            return T($"DelayPerVideo（--delay-per-video）必须是0到{MaxDelaySeconds}之间的整数秒数",
+                $"DelayPerVideo (--delay-per-video) must be a whole number of seconds from 0 to {MaxDelaySeconds}");
         if (option.DelayPerPage is not null
             && (!int.TryParse(option.DelayPerPage, NumberStyles.Integer, CultureInfo.InvariantCulture, out var pageDelay)
                 || pageDelay > MaxDelaySeconds))
-            return $"DelayPerPage（--delay-per-page）必须是不超过{MaxDelaySeconds}的整数秒数";
+            return T($"DelayPerPage（--delay-per-page）必须是不超过{MaxDelaySeconds}的整数秒数",
+                $"DelayPerPage (--delay-per-page) must be a whole number of seconds, at most {MaxDelaySeconds}");
         if (option.DownloadAll && !IsSpaceUrl(option.Url) && !BBDownTUtil.IsShortLinkUri(option.Url))
-            return "DownloadAll（--download-all）仅适用于UP主空间投稿链接";
+            return T("DownloadAll（--download-all）仅适用于UP主空间投稿链接", "DownloadAll (--download-all) only works with an uploader's space link");
         return null;
     }
 
@@ -48,12 +51,12 @@ internal static class SpaceBatchDownload
         DownloadTask? relatedTask = null,
         Func<int, Task>? delay = null)
     {
-        if (!File.Exists(path)) throw new FileNotFoundException("投稿TXT清单尚未生成", path);
+        if (!File.Exists(path)) throw new FileNotFoundException(T("投稿TXT清单尚未生成", "The uploads TXT list hasn't been created yet"), path);
         relatedTask?.AddSavePath(path);
-        Logger.Log($"投稿链接清单已导出：{path}");
+        Logger.Log(T($"投稿链接清单已导出：{path}", $"Exported the uploads list: {path}"));
         if (!option.DownloadAll || option.OnlyShowInfo)
         {
-            Logger.Log("导出完成；加 --download-all 可按清单逐条下载。");
+            Logger.Log(T("导出完成；加 --download-all 可按清单逐条下载。", "Export done. Add --download-all to download every video in the list."));
             return;
         }
 
@@ -70,7 +73,7 @@ internal static class SpaceBatchDownload
             if (index > 0 && option.DelayPerVideo > 0)
                 await wait(checked(option.DelayPerVideo * 1000));
 
-            Logger.Log($"投稿 {index + 1}/{urls.Count}：{urls[index]}");
+            Logger.Log(T($"投稿 {index + 1}/{urls.Count}：{urls[index]}", $"Upload {index + 1}/{urls.Count}: {urls[index]}"));
             try
             {
                 await downloadVideo(option.ForBatchVideo(urls[index], workDir));
@@ -82,13 +85,15 @@ internal static class SpaceBatchDownload
             catch (Exception error)
             {
                 failed++;
-                Logger.LogError($"投稿下载失败 {urls[index]}：{(Config.DEBUG_LOG ? error.ToString() : ErrorText.Describe(error))}");
+                Logger.LogError(T($"投稿下载失败 {urls[index]}：{(Config.DEBUG_LOG ? error.ToString() : ErrorText.Describe(error))}",
+                    $"Couldn't download {urls[index]}: {(Config.DEBUG_LOG ? error.ToString() : ErrorText.Describe(error))}"));
             }
         }
 
-        Logger.Log($"批量处理完成：成功 {urls.Count - failed}，失败 {failed}");
+        Logger.Log(T($"批量处理完成：成功 {urls.Count - failed}，失败 {failed}", $"Batch done: {urls.Count - failed} succeeded, {failed} failed"));
         if (failed > 0)
-            throw new InvalidOperationException($"投稿批量处理完成，其中 {failed}/{urls.Count} 项失败；详情见前面的失败记录");
+            throw new InvalidOperationException(T($"投稿批量处理完成，其中 {failed}/{urls.Count} 项失败；详情见前面的失败记录",
+                $"Batch done, but {failed}/{urls.Count} uploads failed; see the errors above"));
     }
 
     internal static List<string> ParseUrls(IEnumerable<string> lines)
@@ -110,7 +115,7 @@ internal static class SpaceBatchDownload
                 || !uri.AbsolutePath[prefix.Length..].All(char.IsAsciiDigit)
                 || uri.Query.Length > 0 || uri.Fragment.Length > 0 || uri.UserInfo.Length > 0
                 || !uri.IsDefaultPort)
-                throw new InvalidDataException($"投稿TXT清单第 {lineNumber} 行不是有效的导出视频链接");
+                throw new InvalidDataException(T($"投稿TXT清单第 {lineNumber} 行不是有效的导出视频链接", $"Line {lineNumber} of the uploads TXT list isn't a valid exported video link"));
             if (seen.Add(url)) result.Add(url);
         }
         return result;

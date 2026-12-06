@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using static BBDownT.Core.Util.HTTPUtil;
 using static BBDownT.Core.Logger;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core;
 
@@ -58,7 +59,7 @@ static class AppHelper
         if (bangumi)
         {
             if (!(string.IsNullOrEmpty(encoding) || encoding == "HEVC"))
-                LogWarn("APP的番剧不支持 HEVC 以外的编码");
+                LogWarn(T("APP的番剧不支持 HEVC 以外的编码", "The app API only supports HEVC for bangumi"));
             var body = GetPayload(Convert.ToInt64(epId), Convert.ToInt64(cid), PlayViewReq.Types.CodeType.Code265);
             data = await GetPostResponseAsync(BilibiliAppProtocol.PgcPlayViewEndpoint, body, headers);
         }
@@ -68,7 +69,7 @@ static class AppHelper
             data = await GetPostResponseAsync(BilibiliAppProtocol.UgcPlayViewEndpoint, body, headers);
         }
         var resp = new MessageParser<PlayViewReply>(() => new PlayViewReply()).ParseFrom(ReadMessage(data));
-        if (resp.VideoInfo is null) throw new InvalidDataException("APP接口没有返回播放信息");
+        if (resp.VideoInfo is null) throw new InvalidDataException(T("APP接口没有返回播放信息", "The app API returned no playback info"));
 
         if (Config.DEBUG_LOG) LogDebug("PlayViewReplyPlain: {0}", JsonSerializer.Serialize(resp, JsonContext.Default.PlayViewReply));
         return ConvertToDashJson(resp);
@@ -324,7 +325,7 @@ static class AppHelper
     {
         if (data.Length < 5)
         {
-            throw new InvalidDataException("gRPC响应报文长度不足");
+            throw new InvalidDataException(T("gRPC响应报文长度不足", "The gRPC response is too short"));
         }
 
         byte first;
@@ -332,12 +333,12 @@ static class AppHelper
         (first, size) = ReadInfo(data);
         if (size < 0 || size > Config.MAX_GRPC_MESSAGE_BYTES)
         {
-            throw new InvalidDataException($"gRPC响应报文超过限制: {size} bytes");
+            throw new InvalidDataException(T($"gRPC响应报文超过限制: {size} bytes", $"The gRPC response exceeds the limit: {size} bytes"));
         }
 
         if (data.Length < 5 + size)
         {
-            throw new InvalidDataException("gRPC响应报文长度与头部声明不一致");
+            throw new InvalidDataException(T("gRPC响应报文长度与头部声明不一致", "The gRPC response length doesn't match its header"));
         }
 
         var payload = data[5..(5 + size)];
@@ -409,7 +410,7 @@ static class AppHelper
             {
                 if (output.Length + read > maxBytes)
                 {
-                    throw new InvalidDataException($"gRPC gzip响应解压后超过限制: {maxBytes} bytes");
+                    throw new InvalidDataException(T($"gRPC gzip响应解压后超过限制: {maxBytes} bytes", $"The decompressed gRPC response exceeds the limit: {maxBytes} bytes"));
                 }
                 output.Write(buffer, 0, read);
             }

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -14,16 +15,16 @@ internal static class IntlCookieStore
         var cookie = input.Trim();
         if (cookie.StartsWith("Cookie:", StringComparison.OrdinalIgnoreCase)) cookie = cookie[7..].Trim();
         if (cookie.Length == 0 || cookie.Length > 16384 || cookie.Any(character => char.IsControl(character)))
-            throw new ArgumentException("请输入完整的国际站 Cookie 请求头，不要包含换行");
+            throw new ArgumentException(T("请输入完整的国际站 Cookie 请求头，不要包含换行", "Enter the full international Cookie header on a single line"));
 
         var pairs = cookie.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (pairs.Length == 0) throw new ArgumentException("国际站 Cookie 不能为空");
+        if (pairs.Length == 0) throw new ArgumentException(T("国际站 Cookie 不能为空", "The international Cookie can't be empty"));
         foreach (var pair in pairs)
         {
             var equals = pair.IndexOf('=');
             if (equals < 1 || pair[..equals].Any(character => !char.IsAsciiLetterOrDigit(character)
                 && !"!#$%&'*+-.^_`|~".Contains(character)))
-                throw new ArgumentException("国际站 Cookie 格式无效，应为 name=value; name=value");
+                throw new ArgumentException(T("国际站 Cookie 格式无效，应为 name=value; name=value", "Invalid international Cookie; expected name=value; name=value"));
         }
         return string.Join("; ", pairs);
     }
@@ -43,7 +44,7 @@ internal static class IntlCookieStore
         }
         catch (ArgumentException)
         {
-            throw new ArgumentException($"{FileName}内容无效，请重新执行loginintl");
+            throw new ArgumentException(T($"{FileName}内容无效，请重新执行loginintl", $"{FileName} is invalid; run loginintl again"));
         }
     }
 

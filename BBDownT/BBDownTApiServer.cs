@@ -16,6 +16,7 @@ using BBDownT.Core;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using static BBDownT.Core.UiText;
 namespace BBDownT;
 
 public class BBDownTApiServer
@@ -124,8 +125,8 @@ public class BBDownTApiServer
         {
             Console.BackgroundColor = ConsoleColor.Red;
             Console.ForegroundColor = ConsoleColor.White;
-            Console.WriteLine($"{url}不是合法的http URL，url示例：http://0.0.0.0:5000");
-            Console.WriteLine("如果您需要https，请额外配置反向代理");
+            Console.WriteLine(T($"{url}不是合法的http URL，url示例：http://0.0.0.0:5000", $"{url} is not a valid http URL, e.g. http://0.0.0.0:5000"));
+            Console.WriteLine(T("如果您需要https，请额外配置反向代理", "For https, put a reverse proxy in front of it"));
             Console.ResetColor();
             Console.WriteLine();
             Thread.Sleep(1);
@@ -176,7 +177,7 @@ public class BBDownTApiServer
             }
             catch (Exception e)
             {
-                Logger.LogDebug("服务器任务处理异常: {0}", e);
+                Logger.LogDebug(T("服务器任务处理异常: {0}", "Server task failed: {0}"), e);
             }
         }
     }
@@ -195,12 +196,12 @@ public class BBDownTApiServer
             var addresses = await Dns.GetHostAddressesAsync(callbackUri.DnsSafeHost, dnsTimeout.Token);
             if (addresses.Length == 0)
             {
-                Logger.LogDebug("回调已拒绝: 目标没有可用地址");
+                Logger.LogDebug(T("回调已拒绝: 目标没有可用地址", "Callback rejected: the target has no usable address"));
                 return;
             }
             if (!serverOptions.AllowPrivateCallbacks && addresses.Any(IsPrivateOrReservedAddress))
             {
-                Logger.LogDebug("回调已拒绝: 目标解析到本机、内网或保留地址");
+                Logger.LogDebug(T("回调已拒绝: 目标解析到本机、内网或保留地址", "Callback rejected: the target resolves to a loopback, private or reserved address"));
                 return;
             }
 
@@ -212,7 +213,7 @@ public class BBDownTApiServer
         }
         catch (Exception e)
         {
-            Logger.LogDebug("回调失败: {0}", e.Message);
+            Logger.LogDebug(T("回调失败: {0}", "Callback failed: {0}"), e.Message);
         }
     }
 
@@ -396,14 +397,16 @@ public class BBDownTApiServer
 
         if (!requireApiToken)
         {
-            Console.WriteLine($"API鉴权未启用：{TokenlessAccessMessage}。");
+            Console.WriteLine(T($"API鉴权未启用：{TokenlessAccessMessage}。",
+                "API authentication is off: only direct requests from this machine are accepted. To allow access through a reverse proxy, another hostname or an external web page, set --api-token."));
             return;
         }
 
-        Console.WriteLine("API鉴权已启用，请在请求头中携带 Authorization: Bearer <token> 或 X-BBDownT-Token: <token>。");
+        Console.WriteLine(T("API鉴权已启用，请在请求头中携带 Authorization: Bearer <token> 或 X-BBDownT-Token: <token>。",
+            "API authentication is on. Send Authorization: Bearer <token> or X-BBDownT-Token: <token> with each request."));
         if (generatedToken)
         {
-            Console.WriteLine($"本次自动生成的API Token: {apiToken}");
+            Console.WriteLine(T($"本次自动生成的API Token: {apiToken}", $"Generated API token for this session: {apiToken}"));
         }
     }
 

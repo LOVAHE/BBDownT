@@ -6,6 +6,7 @@ using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -55,7 +56,7 @@ static partial class BBDownTAria2c
     internal static string? FailureReason(string text)
     {
         var status = StatusPattern().Match(text);
-        return status.Success ? $"服务器返回 HTTP {status.Groups[1].Value}" : null;
+        return status.Success ? T($"服务器返回 HTTP {status.Groups[1].Value}", $"Server returned HTTP {status.Groups[1].Value}") : null;
     }
 
     internal static (double Value, long Completed, long Total)? ParseProgress(string line)

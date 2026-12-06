@@ -1,4 +1,5 @@
 ﻿using BBDownT.Core.Fetcher;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core;
 
@@ -14,7 +15,7 @@ public static class FetcherFactory
         IFetcher fetcher = new NormalInfoFetcher();
         if (aidOri.StartsWith("intl:"))
         {
-            if (!useIntlApi) throw new ArgumentException("国际站链接请使用 -intl 解析");
+            if (!useIntlApi) throw new ArgumentException(T("国际站链接请使用 -intl 解析", "Use -intl to parse international (Bstation) links"));
             fetcher = new IntlBangumiInfoFetcher();
         }
         else if (aidOri.StartsWith("cheese"))

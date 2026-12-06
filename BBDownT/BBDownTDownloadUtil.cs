@@ -12,7 +12,9 @@ using static BBDownT.Core.Util.HTTPUtil;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Runtime.ExceptionServices;
+using BBDownT.Core;
 using BBDownT.Core.Util;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -107,10 +109,10 @@ internal static class BBDownTDownloadUtil
                 onTransferProgress?.Invoke(id, new(retainedLength, 0) { TotalLength = length.Value });
                 return;
             }
-            throw new IOException("续传范围或远端版本已变化，已保留本地数据，请重新解析后重试");
+            throw new IOException(T("续传范围或远端版本已变化，已保留本地数据，请重新解析后重试", "The resume range or remote version changed; local data kept. Parse again and retry"));
         }
         if (response.StatusCode == HttpStatusCode.PreconditionFailed)
-            throw new IOException("续传校验条件已变化，已保留本地数据，请重新解析后重试");
+            throw new IOException(T("续传校验条件已变化，已保留本地数据，请重新解析后重试", "The resume validators changed; local data kept. Parse again and retry"));
         NetworkRetry.EnsureSuccessStatusCode(response);
         var remoteValidator = DownloadResumeValidator.FromResponse(response, sourceObjectHash is not null);
         var responseLength = response.Content.Headers.ContentLength;
@@ -121,11 +123,11 @@ internal static class BBDownTDownloadUtil
             responseLength = ValidatePartialContentRange(response.Content.Headers.ContentRange,
                 responseLength, requestedFrom, toPosition);
             totalLength = response.Content.Headers.ContentRange!.Length ?? 0;
-            if (totalLength <= 0) throw new InvalidDataException("分片响应未提供有效的总长度");
+            if (totalLength <= 0) throw new InvalidDataException(T("分片响应未提供有效的总长度", "The range response has no valid total length"));
             if (append && !state!.Validator.Matches(remoteValidator))
             {
                 if (state.Validator.KnownChanged(remoteValidator))
-                    throw CdnVariantMismatch("续传响应的远端实体校验器已变化，已保留本地数据");
+                    throw CdnVariantMismatch(T("续传响应的远端实体校验器已变化，已保留本地数据", "The remote entity validator changed in the resume response; local data kept"));
                 // A stronger validator appearing is not evidence that the old
                 // bytes match it. Re-read the complete local prefix first.
                 response.Dispose();
@@ -143,7 +145,7 @@ internal static class BBDownTDownloadUtil
             if (failOnRangeNotSupported && (requestedFrom > 0 || toPosition is not null) && !replacedWholeObject)
             {
                 if (expectedResource is not null && expectedResource.Validator.KnownChanged(remoteValidator))
-                    throw CdnVariantMismatch("远端资源版本已变化，请重新解析后重试");
+                    throw CdnVariantMismatch(T("远端资源版本已变化，请重新解析后重试", "The remote resource version changed. Parse again and retry"));
                 throw new NotSupportedException("Range request is not supported.");
             }
             if (fromPosition != 0) throw new NotSupportedException("Range request is not supported.");
@@ -152,11 +154,11 @@ internal static class BBDownTDownloadUtil
             // appending a whole object at the old offset.
             if (append) { append = false; comparePrefix = false; }
         }
-        else throw new InvalidDataException($"不支持的下载响应状态: {(int)response.StatusCode}");
+        else throw new InvalidDataException(T($"不支持的下载响应状态: {(int)response.StatusCode}", $"Unsupported download response status: {(int)response.StatusCode}"));
         if (expectedResource is not null)
         {
             if (totalLength != expectedResource.TotalLength)
-                throw new InvalidDataException("分片响应与本次资源探测的长度不一致");
+                throw new InvalidDataException(T("分片响应与本次资源探测的长度不一致", "The range response length doesn't match the probed resource"));
             if (expectedResource.Validator.IsUsable && !expectedResource.Validator.Matches(remoteValidator)
                 && !replacedWholeObject)
             {
@@ -169,7 +171,7 @@ internal static class BBDownTDownloadUtil
                         new(totalLength, remoteValidator), retryDelay, cancellationToken, sourceObjectHash, onTransferProgress);
                     return;
                 }
-                throw CdnVariantMismatch("分片响应与本次资源探测的版本不一致");
+                throw CdnVariantMismatch(T("分片响应与本次资源探测的版本不一致", "The range response version doesn't match the probed resource"));
             }
         }
         // No truncation happens until a successful, correctly ranged response.
@@ -214,7 +216,7 @@ internal static class BBDownTDownloadUtil
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var read = await local.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, remaining)));
-                if (read == 0) throw new IOException("本地续传文件读取不完整");
+                if (read == 0) throw new IOException(T("本地续传文件读取不完整", "Couldn't read the whole local resume file"));
                 hash.AppendData(buffer, 0, read);
                 remaining -= read;
             }
@@ -272,8 +274,8 @@ internal static class BBDownTDownloadUtil
                 if (position - savedAt >= 4 * 1024 * 1024) await SaveAsync(false);
             }
             if (responseLength is not null && received != responseLength)
-                throw new DownloadInterruptedException("下载响应提前结束，已保留已验证的数据",
-                    new EndOfStreamException("远端响应未达到声明长度"));
+                throw new DownloadInterruptedException(T("下载响应提前结束，已保留已验证的数据", "The download response ended early; verified data kept"),
+                    new EndOfStreamException(T("远端响应未达到声明长度", "The remote response is shorter than its declared length")));
             local.SetLength(position);
             replaced = true;
             await SaveAsync(true);
@@ -294,15 +296,15 @@ internal static class BBDownTDownloadUtil
         try { return await read(deadline.Token); }
         catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
         {
-            throw new DownloadInterruptedException("远端响应读取超时", new TimeoutException("远端读取超过闲置超时", error));
+            throw new DownloadInterruptedException(UiText.T("远端响应读取超时", "Timed out reading the remote response"), new TimeoutException(UiText.T("远端读取超过闲置超时", "Remote read exceeded the idle timeout"), error));
         }
         catch (IOException error)
         {
             if (cancellationToken.IsCancellationRequested)
-                throw new OperationCanceledException("下载已取消", error, cancellationToken);
+                throw new OperationCanceledException(UiText.T("下载已取消", "Download canceled"), error, cancellationToken);
             if (error is HttpIOException && !NetworkRetry.IsTransient(error, cancellationToken))
                 throw;
-            throw new DownloadInterruptedException("远端响应读取中断", error);
+            throw new DownloadInterruptedException(UiText.T("远端响应读取中断", "Reading the remote response was interrupted"), error);
         }
     }
 
@@ -314,7 +316,7 @@ internal static class BBDownTDownloadUtil
         {
             // Keep true HTTP deadlines distinct from caller/peer cancellation
             // even when an outer clip error preserves this cancellation chain.
-            throw new DownloadInterruptedException("请求媒体服务器超时", error);
+            throw new DownloadInterruptedException(T("请求媒体服务器超时", "The media server request timed out"), error);
         }
     }
 
@@ -326,27 +328,27 @@ internal static class BBDownTDownloadUtil
     {
         if (contentRange?.From != requestedFrom || contentRange.To is null)
         {
-            throw new InvalidDataException("服务器返回的 Content-Range 与请求起点不一致");
+            throw new InvalidDataException(T("服务器返回的 Content-Range 与请求起点不一致", "The server's Content-Range doesn't match the requested start"));
         }
         if (contentRange.To < contentRange.From || (contentRange.Length is { } length
             && (length <= 0 || contentRange.To >= length)))
-            throw new InvalidDataException("服务器返回的 Content-Range 超出资源范围");
+            throw new InvalidDataException(T("服务器返回的 Content-Range 超出资源范围", "The server's Content-Range exceeds the resource size"));
 
         if (requestedTo is not null && contentRange.To != requestedTo)
         {
-            throw new InvalidDataException("服务器返回的 Content-Range 未完整覆盖请求范围");
+            throw new InvalidDataException(T("服务器返回的 Content-Range 未完整覆盖请求范围", "The server's Content-Range doesn't cover the requested range"));
         }
 
         if (requestedTo is null
             && (contentRange.Length is null || contentRange.To != contentRange.Length - 1))
         {
-            throw new InvalidDataException("服务器返回的 Content-Range 未到达资源末尾");
+            throw new InvalidDataException(T("服务器返回的 Content-Range 未到达资源末尾", "The server's Content-Range doesn't reach the end of the resource"));
         }
 
         var declaredRangeLength = contentRange.To.Value - contentRange.From.Value + 1;
         if (contentLength is not null && declaredRangeLength != contentLength)
         {
-            throw new InvalidDataException("服务器返回的 Content-Range 与 Content-Length 不一致");
+            throw new InvalidDataException(T("服务器返回的 Content-Range 与 Content-Length 不一致", "The server's Content-Range doesn't match Content-Length"));
         }
 
         return declaredRangeLength;
@@ -408,7 +410,7 @@ internal static class BBDownTDownloadUtil
                 resourceIdentity: config.ResourceIdentity, expectedResource: metadata,
                 retryDelay: config.RetryDelay, cancellationToken: token,
                 sourceObjectHash: sourceObjectHash, onTransferProgress: tracker.Report), NetworkRetry.DownloadDelays,
-                "下载媒体数据", config.CancellationToken, config.RetryDelay, message => LogWarn(message));
+                T("下载媒体数据", "Downloading media data"), config.CancellationToken, config.RetryDelay, message => LogWarn(message));
             // Publication and local sidecar writes are deliberately outside retry.
             config.CancellationToken.ThrowIfCancellationRequested();
             File.Move(tmpName, path, true);
@@ -422,7 +424,7 @@ internal static class BBDownTDownloadUtil
         if (config.ResourceIdentity is not null)
         {
             var state = await DownloadResumeState.LoadAsync(tmpName + ".resume")
-                ?? throw new InvalidDataException("完整轨道缺少续传记录");
+                ?? throw new InvalidDataException(T("完整轨道缺少续传记录", "The complete track has no resume record"));
             await state.SaveAsync(path + ".resume", config.RestrictedOutputRoot);
         }
         File.Delete(tmpName + ".resume");
@@ -449,12 +451,12 @@ internal static class BBDownTDownloadUtil
         }
         catch (InvalidDataException ex)
         {
-            LogWarn($"{ex.Message}，自动切换为单线程下载");
+            LogWarn(T($"{ex.Message}，自动切换为单线程下载", $"{ex.Message}; falling back to single-threaded download"));
             await DownloadFileAsync(url, path, config with { ForceHttp = false }, httpClient);
             return [];
         }
         var fileSize = metadata.TotalLength;
-        LogDebug("文件大小：{0} bytes", fileSize);
+        LogDebug(T("文件大小：{0} bytes", "File size: {0} bytes"), fileSize);
         if (await IsCompletedTrackAsync(url, path, config, metadata))
         {
             config.CancellationToken.ThrowIfCancellationRequested();
@@ -467,12 +469,12 @@ internal static class BBDownTDownloadUtil
         {
             // Multiple independent responses without a version validator cannot
             // establish a common snapshot, so download the track as one response.
-            Log("服务器未提供资源版本校验器，自动切换为单线程下载...");
+            Log(T("服务器未提供资源版本校验器，自动切换为单线程下载...", "The server provides no resource version validator; falling back to single-threaded download..."));
             await DownloadFileAsync(url, path, config, httpClient, metadata);
             return [];
         }
         int total = allClips.Count;
-        LogDebug("分段数量：{0}", total);
+        LogDebug(T("分段数量：{0}", "Segments: {0}"), total);
         using var progress = config.ProgressGroup?.Begin(fileSize) ?? new ProgressBar(config.RelatedTask);
         var tracker = new DownloadProgressTracker(fileSize,
             allClips.Select(clip => clip.to - clip.from + 1).ToArray(), progress.ReportDownload, message => Log(message));
@@ -490,7 +492,7 @@ internal static class BBDownTDownloadUtil
                 var sameSource = saved.MatchesSource(url, sourceObjectHash);
                 var sameVersion = saved.Validator.IsUsable && saved.Validator.Matches(metadata.Validator);
                 var verify = !sameSource || !sameVersion || new FileInfo(clipPaths[clip.index]).Length > saved.LocalLength;
-                if (verify) LogDebug("分片 {0} 需逐字节核验：同一来源={1}，版本一致={2}", clip.index, sameSource, sameVersion);
+                if (verify) LogDebug(T("分片 {0} 需逐字节核验：同一来源={1}，版本一致={2}", "Chunk {0} needs byte-by-byte verification: same source={1}, same version={2}"), clip.index, sameSource, sameVersion);
                 tracker.Restore(clip.index, saved.LocalLength, verify);
             }
         }
@@ -510,7 +512,7 @@ internal static class BBDownTDownloadUtil
                     await NetworkRetry.ExecuteAsync(attemptToken => RangeDownloadToTmpAsync(clip.index, url,
                         clipPaths[clip.index], clip.from, clip.to,
                         true, httpClient, config.RestrictedOutputRoot, config.ResourceIdentity, metadata,
-                        config.RetryDelay, attemptToken, sourceObjectHash, tracker.Report), NetworkRetry.DownloadDelays, $"下载分片 {clip.index}",
+                        config.RetryDelay, attemptToken, sourceObjectHash, tracker.Report), NetworkRetry.DownloadDelays, T($"下载分片 {clip.index}", $"Downloading chunk {clip.index}"),
                         token, config.RetryDelay, message => LogWarn(message));
                 }
                 catch (OperationCanceledException) when (batch.IsCancellationRequested)
@@ -520,8 +522,8 @@ internal static class BBDownTDownloadUtil
                 catch (Exception error)
                 {
                     var message = error is NotSupportedException
-                        ? "服务器可能并不支持多线程下载，请使用 --multi-thread false 关闭多线程"
-                        : $"分片 {clip.index} 下载失败";
+                        ? T("服务器可能并不支持多线程下载，请使用 --multi-thread false 关闭多线程", "The server may not support multi-threaded downloads; use --multi-thread false to turn it off")
+                        : T($"分片 {clip.index} 下载失败", $"Chunk {clip.index} failed to download");
                     var failure = new IOException(message, error);
                     if (Interlocked.CompareExchange(ref firstFailure, failure, null) is null) batch.Cancel();
                     throw failure;
@@ -539,7 +541,7 @@ internal static class BBDownTDownloadUtil
             if (IsCdnVariantMismatch(firstFailure?.InnerException)
                 && !config.CancellationToken.IsCancellationRequested)
             {
-                LogWarn("CDN 节点返回了同一文件的不同版本，改为整段下载...");
+                LogWarn(T("CDN 节点返回了同一文件的不同版本，改为整段下载...", "CDN nodes returned different versions of the same file; downloading it in one piece..."));
                 await DownloadFileAsync(url, path, config, httpClient, null, progress);
                 return [];
             }
@@ -562,7 +564,7 @@ internal static class BBDownTDownloadUtil
             var state = await DownloadResumeState.LoadAsync(OutputPathPolicy.ResolveArtifact(
                 file + ".resume", config.RestrictedOutputRoot));
             if (state is null || !state.Complete || !await state.MatchesFileAsync(file))
-                throw new InvalidDataException("分片缺少完整且有效的续传记录");
+                throw new InvalidDataException(T("分片缺少完整且有效的续传记录", "A chunk has no complete, valid resume record"));
             states.Add(state);
         }
         long next = 0;
@@ -573,10 +575,10 @@ internal static class BBDownTDownloadUtil
                 || state.SourceUriHash != first.SourceUriHash || state.TotalLength != first.TotalLength
                 || !first.Validator.SameVersionAs(state.Validator)
                 || state.ResourceIdentity != config.ResourceIdentity)
-                throw new InvalidDataException("分片不属于同一个轨道、范围或资源版本");
+                throw new InvalidDataException(T("分片不属于同一个轨道、范围或资源版本", "Chunks don't belong to the same track, range or resource version"));
             next += state.LocalLength;
         }
-        if (next != first.TotalLength) throw new InvalidDataException("完整分片未覆盖整个轨道");
+        if (next != first.TotalLength) throw new InvalidDataException(T("完整分片未覆盖整个轨道", "The completed chunks don't cover the whole track"));
         BBDownTUtil.CombineMultipleFilesIntoSingleFile(files, destination);
         await using (var stream = File.OpenRead(destination))
         {
@@ -635,7 +637,7 @@ internal static class BBDownTDownloadUtil
     {
         if (exitCode != 0 || File.Exists(path + ".aria2") || !File.Exists(path))
         {
-            throw new InvalidOperationException($"aria2下载失败，退出码: {exitCode}" + (reason is null ? "" : $"，{reason}"));
+            throw new InvalidOperationException(T($"aria2下载失败，退出码: {exitCode}", $"aria2 download failed, exit code {exitCode}") + (reason is null ? "" : T($"，{reason}", $", {reason}")));
         }
     }
 
@@ -732,7 +734,7 @@ internal static class BBDownTDownloadUtil
         Func<TimeSpan, CancellationToken, Task>? retryDelay = null, CancellationToken cancellationToken = default,
         bool allowBareCdnTag = false)
         => await NetworkRetry.ExecuteAsync(token => GetResourceMetadataOnceAsync(url, httpClient, international, token, allowBareCdnTag),
-            NetworkRetry.RequestDelays, "探测媒体资源", cancellationToken, retryDelay, message => LogWarn(message));
+            NetworkRetry.RequestDelays, T("探测媒体资源", "Probing media resource"), cancellationToken, retryDelay, message => LogWarn(message));
 
     private static async Task<DownloadResourceMetadata> GetResourceMetadataOnceAsync(string url,
         HttpClient? httpClient, bool? international, CancellationToken cancellationToken, bool allowBareCdnTag)
@@ -767,7 +769,7 @@ internal static class BBDownTDownloadUtil
         {
             HttpStatusCode.OK => EnsureKnownPositiveFileSize(contentLength),
             HttpStatusCode.PartialContent => EnsureKnownPositiveFileSize(contentRange?.Length),
-            _ => throw new InvalidDataException($"不支持的文件大小响应状态: {(int)statusCode}")
+            _ => throw new InvalidDataException(T($"不支持的文件大小响应状态: {(int)statusCode}", $"Unsupported file size response status: {(int)statusCode}"))
         };
     }
 
@@ -775,7 +777,7 @@ internal static class BBDownTDownloadUtil
     {
         if (contentLength is null or <= 0)
         {
-            throw new InvalidDataException("服务器未返回有效的 Content-Length，无法进行多线程分段下载");
+            throw new InvalidDataException(T("服务器未返回有效的 Content-Length，无法进行多线程分段下载", "The server returned no valid Content-Length, so multi-threaded download isn't possible"));
         }
 
         return contentLength.Value;
@@ -790,11 +792,11 @@ internal static class BBDownTDownloadUtil
     {
         if (url.Contains(".mcdn.bilivideo.cn:"))
         {
-            LogDebug("对[*.mcdn.bilivideo.cn:xxx]域名不做处理");
+            LogDebug(T("对[*.mcdn.bilivideo.cn:xxx]域名不做处理", "Leaving [*.mcdn.bilivideo.cn:xxx] hosts unchanged"));
             return url;
         }
 
-        LogDebug("将https更改为http");
+        LogDebug(T("将https更改为http", "Switching https to http"));
         return url.Replace("https:", "http:");
     }
 }

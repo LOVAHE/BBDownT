@@ -1,5 +1,6 @@
 using BBDownT.Core.Entity;
 using static BBDownT.Core.Util.HTTPUtil;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core.Fetcher;
 
@@ -17,7 +18,7 @@ public class MediaListFetcher : IFetcher
             type: 8,
             descending: false,
             includeBvid: false,
-            displayName: "合集",
+            displayName: T("合集", "collection"),
             url => GetWebSourceAsync(url),
             () => new SeriesListFetcher().FetchAsync($"seriesBizId:{bizId}"));
     }

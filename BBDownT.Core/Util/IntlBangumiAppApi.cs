@@ -1,4 +1,5 @@
 using System.Globalization;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core.Util;
 
@@ -11,9 +12,9 @@ internal static class IntlBangumiAppApi
         ValidateId(seasonId, nameof(seasonId));
         ValidateId(episodeId, nameof(episodeId));
         if (quality != "0" && !Config.qualitys.ContainsKey(quality))
-            throw new ArgumentException("国际站 App 请求清晰度无效", nameof(quality));
+            throw new ArgumentException(T("国际站 App 请求清晰度无效", "Invalid quality for the international app request"), nameof(quality));
         if (code is not ("0" or "1"))
-            throw new ArgumentException("国际站 App 请求编码无效", nameof(code));
+            throw new ArgumentException(T("国际站 App 请求编码无效", "Invalid codec for the international app request"), nameof(code));
         var seconds = timestamp ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         if (seconds < 0) throw new ArgumentOutOfRangeException(nameof(timestamp));
 
@@ -52,7 +53,7 @@ internal static class IntlBangumiAppApi
     {
         if (string.IsNullOrEmpty(id) || !id.All(char.IsAsciiDigit)
             || !ulong.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) || parsed == 0)
-            throw new ArgumentException("国际站 App 请求必须包含有效的番剧和分集 ID", parameter);
+            throw new ArgumentException(T("国际站 App 请求必须包含有效的番剧和分集 ID", "The international app request needs valid bangumi and episode IDs"), parameter);
     }
 
     private static string BuildOrigin()
@@ -62,7 +63,7 @@ internal static class IntlBangumiAppApi
             UriKind.Absolute, out var origin) || origin.Scheme != Uri.UriSchemeHttps
             || origin.UserInfo.Length != 0 || origin.AbsolutePath != "/"
             || origin.Query.Length != 0 || origin.Fragment.Length != 0)
-            throw new ArgumentException("国际站 App 请求主机必须是 HTTPS 主机地址", nameof(Config.HOST));
+            throw new ArgumentException(T("国际站 App 请求主机必须是 HTTPS 主机地址", "The international app request host must be an HTTPS host"), nameof(Config.HOST));
         return origin.GetLeftPart(UriPartial.Authority);
     }
 }

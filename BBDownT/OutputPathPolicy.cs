@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -17,7 +18,7 @@ internal static class OutputPathPolicy
         // CLI and explicitly unrestricted servers retain absolute-path support.
         if (restrictedRoot is null) return path;
         if (Path.IsPathRooted(path))
-            throw new ArgumentException("服务器输出模板展开后必须是相对路径");
+            throw new ArgumentException(T("服务器输出模板展开后必须是相对路径", "The server output template must expand to a relative path"));
 
         return ValidateContained(Path.GetFullPath(path, Path.GetFullPath(restrictedRoot)), restrictedRoot, isLink);
     }
@@ -32,7 +33,7 @@ internal static class OutputPathPolicy
         if (relative == ".." || Path.IsPathRooted(relative)
             || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
             || relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
-            throw new ArgumentException("服务器输出模板展开后的路径不能超出下载目录");
+            throw new ArgumentException(T("服务器输出模板展开后的路径不能超出下载目录", "The expanded server output path can't leave the download directory"));
 
         // The configured root itself may be an administrator-selected link.
         // Descendant links/junctions must not redirect an accepted output path.
@@ -42,7 +43,7 @@ internal static class OutputPathPolicy
             if (part == ".") continue;
             current = Path.Combine(current, part);
             if ((isLink ?? IsReparsePoint)(current))
-                throw new ArgumentException("服务器输出路径不能经过符号链接或目录链接");
+                throw new ArgumentException(T("服务器输出路径不能经过符号链接或目录链接", "The server output path can't go through a symlink or directory junction"));
         }
         return resolved;
     }

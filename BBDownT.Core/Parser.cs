@@ -8,6 +8,7 @@ using static BBDownT.Core.Entity.Entity;
 using System.Security.Cryptography;
 using BBDownT.Core.Entity;
 using BBDownT.Core.Util;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core;
 
@@ -113,7 +114,7 @@ public static partial class Parser
         //以下情况从网页源代码尝试解析
         if (webJson.Contains("\"大会员专享限制\""))
         {
-            Log("此视频需要大会员，您大概率需要登录一个有大会员的账号才可以下载，尝试从网页源码解析");
+            Log(T("此视频需要大会员，您大概率需要登录一个有大会员的账号才可以下载，尝试从网页源码解析", "This video requires premium; you will most likely need to log in with a premium account. Trying the web page source..."));
             string webUrl = "https://www.bilibili.com/bangumi/play/ep" + epId;
             string webSource = await fetch(webUrl);
             webJson = PlayerJsonRegex().Match(webSource).Groups[1].Value;
@@ -138,7 +139,7 @@ public static partial class Parser
         if (document.RootElement.TryGetProperty("code", out var status)
             && status.ToString() == "10023014")
         {
-            Log("当前内容仅在国际版 App 提供，切换至 App 接口解析...");
+            Log(T("当前内容仅在国际版 App 提供，切换至 App 接口解析...", "This content is only available in the international (Bstation) app. Switching to the app API..."));
             return await FetchAppAsync();
         }
         return response;
@@ -194,7 +195,7 @@ public static partial class Parser
     private static void ValidateAudioLanguageMode(string? language, bool tvApi, bool intlApi, bool appApi)
     {
         if (!string.IsNullOrEmpty(language) && (tvApi || intlApi || appApi))
-            throw new ArgumentException("配音语言选择目前仅支持默认 WEB 解析模式");
+            throw new ArgumentException(T("配音语言选择目前仅支持默认 WEB 解析模式", "Dubbing language selection only works with the default WEB API"));
     }
 
     internal static async Task<ParsedResult> ExtractTracksWithFetcherAsync(
@@ -235,7 +236,7 @@ public static partial class Parser
 
         var data = ParseJsonRoot(parsedResult.WebJsonString);
         if (intlApi)
-            LogDebug("国际站播放响应已接收：{0} 字符", parsedResult.WebJsonString.Length);
+            LogDebug(T("国际站播放响应已接收：{0} 字符", "Received international playback response: {0} characters"), parsedResult.WebJsonString.Length);
         else
             LogDebug(parsedResult.WebJsonString);
         if (intlApi) IntlBangumiWebApi.EnsurePlaybackSuccess(data);
@@ -247,12 +248,12 @@ public static partial class Parser
         {
             PlayResponseMapper.MapIntlWeb(playurl, parsedResult, url => BaseUrlRegex().IsMatch(url));
             if (parsedResult.VideoTracks.Count == 0 && parsedResult.AudioTracks.Count == 0)
-                throw new InvalidDataException("国际站未返回可用音视频流");
+                throw new InvalidDataException(T("国际站未返回可用音视频流", "The international site returned no playable streams"));
             return parsedResult;
         }
 
         if (intlApi && string.IsNullOrEmpty(aid) && !IsIntlResponse(data))
-            throw new InvalidDataException("国际站未返回可用音视频流");
+            throw new InvalidDataException(T("国际站未返回可用音视频流", "The international site returned no playable streams"));
 
         //intl接口
         if (IsIntlResponse(data))
@@ -267,16 +268,16 @@ public static partial class Parser
             {
                 MapIntlTracks(data);
                 if (parsedResult.VideoTracks.Count == 0 && parsedResult.AudioTracks.Count == 0)
-                    throw new InvalidDataException("国际站 App 未返回可用音视频流");
+                    throw new InvalidDataException(T("国际站 App 未返回可用音视频流", "The international app returned no playable streams"));
                 return parsedResult;
             }
         }
         var root = SelectResponseRoot(data);
         if (!HasDash(root) && !HasDurl(root))
         {
-            BilibiliApi.ThrowIfError(data, "获取播放地址");
+            BilibiliApi.ThrowIfError(data, T("获取播放地址", "Fetching playback URL"));
             if (IsRiskControlVoucherResponse(parsedResult.WebJsonString))
-                throw new BilibiliApiException("获取播放地址失败：B站播放接口返回风控凭证(v_voucher)", -352);
+                throw new BilibiliApiException(T("获取播放地址失败：B站播放接口返回风控凭证(v_voucher)", "Fetching playback URL failed: Bilibili returned a risk-control challenge (v_voucher)"), -352);
         }
         AudioLanguageMapper.Map(root, parsedResult, requestedAudioLanguage);
 
@@ -385,14 +386,14 @@ public static partial class Parser
 
             if (attempt == RiskControlMaxAttempts)
             {
-                LogWarn($"B站播放接口持续返回风控凭证(v_voucher)，已自动请求{RiskControlMaxAttempts}次。若本次解析失败，请稍后重试，或通过 --user-agent 指定浏览器User-Agent。");
+                LogWarn(T($"B站播放接口持续返回风控凭证(v_voucher)，已自动请求{RiskControlMaxAttempts}次。若本次解析失败，请稍后重试，或通过 --user-agent 指定浏览器User-Agent。", $"Bilibili kept returning a risk-control challenge (v_voucher) after {RiskControlMaxAttempts} attempts. If parsing fails, try again later or set a browser User-Agent with --user-agent."));
                 return response;
             }
 
             bool rotated = rotateUserAgent();
             LogWarn(rotated
-                ? $"B站播放接口返回风控凭证(v_voucher)，正在更换User-Agent后重试... ({attempt}/{RiskControlMaxAttempts - 1})"
-                : $"B站播放接口返回风控凭证(v_voucher)，正在重试... ({attempt}/{RiskControlMaxAttempts - 1})");
+                ? T($"B站播放接口返回风控凭证(v_voucher)，正在更换User-Agent后重试... ({attempt}/{RiskControlMaxAttempts - 1})", $"Bilibili returned a risk-control challenge (v_voucher). Retrying with a different User-Agent... ({attempt}/{RiskControlMaxAttempts - 1})")
+                : T($"B站播放接口返回风控凭证(v_voucher)，正在重试... ({attempt}/{RiskControlMaxAttempts - 1})", $"Bilibili returned a risk-control challenge (v_voucher). Retrying... ({attempt}/{RiskControlMaxAttempts - 1})"));
             await delay(RiskControlRetryDelayMilliseconds);
         }
 

@@ -2,6 +2,7 @@
 using System.Text.Json;
 using BBDownT.Core.Util;
 using static BBDownT.Core.Util.HTTPUtil;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core.Fetcher;
 
@@ -50,9 +51,9 @@ public class IntlBangumiInfoFetcher : IFetcher
             && limit.ValueKind == JsonValueKind.Object && limit.TryGetProperty("content", out var content))
         {
             if (seasonId.Length > 0) return await IntlBangumiWebApi.FetchInfoAsync(seasonId, id, fetch);
-            throw new InvalidOperationException($"国际站无法获取分集：{content}");
+            throw new InvalidOperationException(T($"国际站无法获取分集：{content}", $"Couldn't get episodes from the international site: {content}"));
         }
-        if (pagesInfo.Count == 0) throw new InvalidDataException("国际站没有可用分集");
+        if (pagesInfo.Count == 0) throw new InvalidDataException(T("国际站没有可用分集", "No episodes are available on the international site"));
         var info = new VInfo
         {
             IntlSeasonId = seasonId,

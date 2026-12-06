@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Security;
 using System.Security.Authentication;
 using static BBDownT.Core.Logger;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT.Core.Util;
 
@@ -79,7 +80,7 @@ public static class HTTPUtil
         BrowserRequestProfile profile,
         Action<BrowserRequestProfile>? persistProfile = null)
     {
-        if (!profile.IsValid()) throw new ArgumentException("浏览器请求配置无效", nameof(profile));
+        if (!profile.IsValid()) throw new ArgumentException(T("浏览器请求配置无效", "Invalid browser request profile"), nameof(profile));
         lock (UserAgentLock)
         {
             authenticatedBrowserProfile = profile;
@@ -234,7 +235,7 @@ public static class HTTPUtil
                 request.Headers.TryAddWithoutValidation("ENV", "prod");
             });
         // Successful responses include signed media URLs; leave their contents out of logs.
-        LogDebug("国际站 App 响应: {0} 字符", json.Length);
+        LogDebug(T("国际站 App 响应: {0} 字符", "International app response: {0} characters"), json.Length);
         return json;
     }
 
@@ -283,7 +284,7 @@ public static class HTTPUtil
                 {
                     using var request = CreateWebRequest(method, url, identity, sendCookie);
                     configureRequest?.Invoke(request);
-                    LogDebug("获取网页内容: Url: {0}, Headers: {1}", url, request.Headers);
+                    LogDebug(UiText.T("获取网页内容: Url: {0}, Headers: {1}", "Fetching web content: Url: {0}, Headers: {1}"), url, request.Headers);
                     using var response = await httpClient.SendAsync(request,
                         HttpCompletionOption.ResponseHeadersRead, deadline.Token);
                     if (response.StatusCode == HttpStatusCode.PreconditionFailed
@@ -294,8 +295,8 @@ public static class HTTPUtil
                         if (replacement is not null)
                         {
                             LogDebug(replacement.Value.BrowserProfile is null
-                                ? "服务端返回HTTP 412，自动更换User-Agent后重试"
-                                : "服务端返回HTTP 412，自动更换完整浏览器请求配置后重试");
+                                ? UiText.T("服务端返回HTTP 412，自动更换User-Agent后重试", "Server returned HTTP 412. Retrying with a different User-Agent")
+                                : UiText.T("服务端返回HTTP 412，自动更换完整浏览器请求配置后重试", "Server returned HTTP 412. Retrying with a different browser request profile"));
                             identity = replacement.Value;
                             continue;
                         }
@@ -309,7 +310,7 @@ public static class HTTPUtil
                     {
                         // HttpContent wraps a plain transport IOException as Unknown. Only this
                         // remote body-read boundary can identify it without retrying local IO.
-                        throw new DownloadInterruptedException("网页响应读取中断", error);
+                        throw new DownloadInterruptedException(UiText.T("网页响应读取中断", "Reading the web response was interrupted"), error);
                     }
                 }
             }
@@ -318,7 +319,7 @@ public static class HTTPUtil
                 throw new OperationCanceledException("HTTP request timed out.",
                     new TimeoutException("HTTP request timed out.", error), deadline.Token);
             }
-        }, NetworkRetry.RequestDelays, "获取网页", cancellationToken, delay, log);
+        }, NetworkRetry.RequestDelays, UiText.T("获取网页", "Fetching web page"), cancellationToken, delay, log);
     }
 
     private static bool IsUnclassifiedResponseReadError(HttpRequestException error)
@@ -460,7 +461,7 @@ public static class HTTPUtil
             }
             catch (Exception ex)
             {
-                LogWarn($"保存浏览器请求配置失败，将仅在本次运行中使用新配置。原因：{ErrorText.Describe(ex)}");
+                LogWarn(T($"保存浏览器请求配置失败，将仅在本次运行中使用新配置。原因：{ErrorText.Describe(ex)}", $"Couldn't save the browser request profile; the new profile will only be used for this run. Reason: {ErrorText.Describe(ex)}"));
             }
         }
         return retryIdentity;
@@ -535,7 +536,7 @@ public static class HTTPUtil
         if (status is null or "0") return;
         var message = Uri.UnescapeDataString(GrpcHeader(response, "grpc-message") ?? "").Trim();
         var code = int.TryParse(status, out var value) ? value : -1;
-        throw new BilibiliApiException($"APP接口请求失败：{(message.Length > 0 ? message : "接口拒绝了请求")}（错误码 {code}）", code);
+        throw new BilibiliApiException(T($"APP接口请求失败：{(message.Length > 0 ? message : "接口拒绝了请求")}（错误码 {code}）", $"App API request failed: {(message.Length > 0 ? message : "request rejected")} (code {code})"), code);
     }
 
     private static string? GrpcHeader(HttpResponseMessage response, string name)

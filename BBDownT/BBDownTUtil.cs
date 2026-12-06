@@ -13,6 +13,7 @@ using static BBDownT.Core.Entity.Entity;
 using static BBDownT.Core.Logger;
 using static BBDownT.Core.Util.HTTPUtil;
 using BBDownT.Core.Util;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -31,8 +32,8 @@ static partial class BBDownTUtil
             latestVer = latestVer.TrimStart('v', 'V');
             if (IsNewerVersion(current, latestVer))
             {
-                Console.Title = $"发现新版本：{latestVer}";
-                LogColor($"发现新版本：{latestVer}");
+                Console.Title = T($"发现新版本：{latestVer}", $"New version available: {latestVer}");
+                LogColor(T($"发现新版本：{latestVer}", $"New version available: {latestVer}"));
             }
         }
         catch (Exception)
@@ -158,7 +159,7 @@ static partial class BBDownTUtil
             }
             else
             {
-                if (!IsBilibiliUrl(input)) throw new Exception("输入有误");
+                if (!IsBilibiliUrl(input)) throw new Exception(T("输入有误", "Invalid input"));
                 string web = await GetWebSourceAsync(input);
                 Regex regex = StateRegex();
                 string json = regex.Match(web).Groups[1].Value;
@@ -206,7 +207,7 @@ static partial class BBDownTUtil
         }
         else
         {
-            throw new Exception("输入有误");
+            throw new Exception(T("输入有误", "Invalid input"));
         }
         return await FixAvidAsync(avid, fetchLocation);
     }
@@ -218,7 +219,7 @@ static partial class BBDownTUtil
     {
         if (!IsShortLinkUri(input)) return input;
         string location = await fetchLocation(input);
-        if (location == input) throw new Exception("无限重定向");
+        if (location == input) throw new Exception(T("无限重定向", "Redirect loop"));
         return location;
     }
 
@@ -303,7 +304,7 @@ static partial class BBDownTUtil
         string api = $"https://api.bilibili.com/pugv/view/web/season?season_id={ssid}";
         string json = await GetWebSourceAsync(api);
         using var jDoc = JsonDocument.Parse(json);
-        string epId = FirstEpisodeId(BilibiliApi.ReadPayload(jDoc.RootElement, "获取课程信息"), "课程");
+        string epId = FirstEpisodeId(BilibiliApi.ReadPayload(jDoc.RootElement, T("获取课程信息", "Fetching course info")), T("课程", "course"));
         return epId;
     }
 
@@ -312,7 +313,7 @@ static partial class BBDownTUtil
         string api = $"https://{Core.Config.EPHOST}/pgc/view/web/season?season_id={ssId}";
         string json = await GetWebSourceAsync(api);
         using var jDoc = JsonDocument.Parse(json);
-        string epId = FirstEpisodeId(BilibiliApi.ReadPayload(jDoc.RootElement, "获取番剧信息", "result"), "番剧");
+        string epId = FirstEpisodeId(BilibiliApi.ReadPayload(jDoc.RootElement, T("获取番剧信息", "Fetching bangumi info"), "result"), T("番剧", "bangumi"));
         return epId;
     }
 
@@ -321,7 +322,7 @@ static partial class BBDownTUtil
         string api = $"https://api.bilibili.com/pgc/review/user?media_id={mdId}";
         string json = await GetWebSourceAsync(api);
         using var jDoc = JsonDocument.Parse(json);
-        string epId = BilibiliApi.ReadPayload(jDoc.RootElement, "获取番剧信息", "result")
+        string epId = BilibiliApi.ReadPayload(jDoc.RootElement, T("获取番剧信息", "Fetching bangumi info"), "result")
             .GetProperty("media").GetProperty("new_ep").GetProperty("id").ToString();
         return epId;
     }
@@ -330,7 +331,7 @@ static partial class BBDownTUtil
         => season.TryGetProperty("episodes", out var episodes) && episodes.ValueKind == JsonValueKind.Array
             && episodes.GetArrayLength() > 0
             ? episodes[0].GetProperty("id").ToString()
-            : throw new InvalidOperationException($"该{kind}没有可下载的分集");
+            : throw new InvalidOperationException(T($"该{kind}没有可下载的分集", $"This {kind} has no downloadable episodes"));
 
     /// <summary>
     /// 输入一堆已存在的文件, 合并到新文件
@@ -349,7 +350,7 @@ static partial class BBDownTUtil
                 inputStream.CopyTo(outputStream);
             }
             return 0;
-        })) throw new IOException("合并分片未生成有效文件");
+        })) throw new IOException(T("合并分片未生成有效文件", "Merging segments didn't produce a valid file"));
     }
 
     private static readonly char[] InvalidChars = "34,60,62,124,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,58,42,63,92,47"

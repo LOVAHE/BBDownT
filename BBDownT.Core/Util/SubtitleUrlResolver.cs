@@ -1,3 +1,5 @@
+using static BBDownT.Core.UiText;
+
 namespace BBDownT.Core.Util;
 
 internal static class SubtitleUrlResolver
@@ -26,7 +28,7 @@ internal static class SubtitleUrlResolver
         {
             if (encodedPath[i] != '%') continue;
             if (i + 2 >= encodedPath.Length || !Uri.IsHexDigit(encodedPath[i + 1]) || !Uri.IsHexDigit(encodedPath[i + 2]))
-                throw new FormatException("字幕地址包含无效的百分号编码");
+                throw new FormatException(T("字幕地址包含无效的百分号编码", "The subtitle URL contains invalid percent-encoding"));
             i += 2;
         }
 
@@ -49,11 +51,11 @@ internal static class SubtitleUrlResolver
                 || path.Any(char.IsControl)
                 || path.IndexOfAny(['%', '?', '#', '\\']) >= 0
                 || path.Split('/').Any(segment => segment is "." or ".."))
-                throw new FormatException("字幕地址解码后的路径无效");
+                throw new FormatException(T("字幕地址解码后的路径无效", "The decoded subtitle URL path is invalid"));
 
             return "https://aisubtitle.hdslb.com" + path + uri.Query;
         }
 
-        throw new FormatException("暂不支持此字幕地址编码，请更新程序后重试");
+        throw new FormatException(T("暂不支持此字幕地址编码，请更新程序后重试", "This subtitle URL encoding isn't supported yet. Update BBDownT and try again"));
     }
 }

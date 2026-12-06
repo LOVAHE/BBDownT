@@ -8,6 +8,7 @@ using System.Linq;
 using System.Globalization;
 using BBDownT.Core.Util;
 using static BBDownT.Core.Logger;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -28,12 +29,12 @@ internal static class BBDownTConfigParser
                     : Path.Combine(Program.APP_DIR, "BBDownT.config");
             if (explicitPath && !File.Exists(configPath))
             {
-                LogError($"配置文件不存在: {configPath}");
+                LogError(T($"配置文件不存在: {configPath}", $"Config file not found: {configPath}"));
                 return false;
             }
             if (File.Exists(configPath))
             {
-                Log($"加载配置文件: {configPath}");
+                Log(T($"加载配置文件: {configPath}", $"Loaded config file: {configPath}"));
                 var configLines = File.ReadAllLines(configPath)
                     .Select(line => line.Trim())
                     .Where(line => line.Length > 0 && !line.StartsWith('#'));
@@ -49,7 +50,7 @@ internal static class BBDownTConfigParser
                 {
                     foreach (var option in unknownOptions)
                     {
-                        LogError($"配置文件错误 ({configPath}): 无法识别的配置项 {CommandLineLogSanitizer.SanitizeText(option)}");
+                        LogError(T($"配置文件错误 ({configPath}): 无法识别的配置项 {CommandLineLogSanitizer.SanitizeText(option)}", $"Config file error ({configPath}): unknown option {CommandLineLogSanitizer.SanitizeText(option)}"));
                     }
                     return false;
                 }
@@ -62,7 +63,7 @@ internal static class BBDownTConfigParser
                 {
                     foreach (var error in configArgsResult.Errors)
                     {
-                        LogError($"配置文件错误 ({configPath}): {CommandLineLogSanitizer.SanitizeText(error.Message)}");
+                        LogError(T($"配置文件错误 ({configPath}): {CommandLineLogSanitizer.SanitizeText(error.Message)}", $"Config file error ({configPath}): {CommandLineLogSanitizer.SanitizeText(error.Message)}"));
                     }
                     return false;
                 }
@@ -70,7 +71,7 @@ internal static class BBDownTConfigParser
                 {
                     foreach (var token in configArgsResult.UnmatchedTokens)
                     {
-                        LogError($"配置文件错误 ({configPath}): 无法识别的配置项 {CommandLineLogSanitizer.SanitizeText(token)}");
+                        LogError(T($"配置文件错误 ({configPath}): 无法识别的配置项 {CommandLineLogSanitizer.SanitizeText(token)}", $"Config file error ({configPath}): unknown option {CommandLineLogSanitizer.SanitizeText(token)}"));
                     }
                     return false;
                 }
@@ -88,13 +89,13 @@ internal static class BBDownTConfigParser
                 }
 
                 //命令行的优先级>配置文件优先级
-                LogDebug("新的命令行参数: " + CommandLineLogSanitizer.Format(newArgsList));
+                LogDebug(T("新的命令行参数: ", "Effective arguments: ") + CommandLineLogSanitizer.Format(newArgsList));
             }
             return true;
         }
         catch (Exception ex)
         {
-            LogError($"配置文件读取异常 ({configPath ?? "路径未解析"}): {CommandLineLogSanitizer.SanitizeText(ErrorText.Describe(ex))}");
+            LogError(T($"配置文件读取异常 ({configPath ?? "路径未解析"}): {CommandLineLogSanitizer.SanitizeText(ErrorText.Describe(ex))}", $"Failed to read config file ({configPath ?? "path unresolved"}): {CommandLineLogSanitizer.SanitizeText(ErrorText.Describe(ex))}"));
             return false;
         }
     }
@@ -158,7 +159,7 @@ internal static class BBDownTConfigParser
             if (entry.Alias is not null)
             {
                 keep = appliesToCommand(entry.Alias);
-                if (!keep) LogDebug($"配置项 {CommandLineLogSanitizer.SanitizeText(entry.Alias)} 不适用于当前命令，已忽略");
+                if (!keep) LogDebug(T($"配置项 {CommandLineLogSanitizer.SanitizeText(entry.Alias)} 不适用于当前命令，已忽略", $"Ignored config option {CommandLineLogSanitizer.SanitizeText(entry.Alias)}: not valid for this command"));
             }
             if (!keep) continue;
             foreach (var argument in entry.Arguments) yield return argument;

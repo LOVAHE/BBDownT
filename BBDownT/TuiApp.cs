@@ -10,6 +10,7 @@ using BBDownT.Core.Entity;
 using BBDownT.Core.Util;
 using Spectre.Console;
 using static BBDownT.Core.Entity.Entity;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -17,7 +18,7 @@ internal static class TuiApp
 {
     private const string Accent = "#fb7299";
     private const string Dim = "#8a8a8a";
-    private const string Placeholder = "粘贴链接或 BV 号";
+    private static string Placeholder => T("粘贴链接或 BV 号", "Paste a link or BV ID");
     private const string Frame = "#5a5a5a";
     private static TextWriter terminal = Console.Out;
 
@@ -52,7 +53,8 @@ internal static class TuiApp
     {
         var web = File.Exists(Path.Combine(Program.APP_DIR, "BBDownT.data"));
         var tv = File.Exists(Path.Combine(Program.APP_DIR, "BBDownTTV.data"));
-        var login = web && tv ? "已登录 网页 · TV" : web ? "已登录" : tv ? "已登录 TV" : "未登录，输入 /login 登录";
+        var login = web && tv ? T("已登录 网页 · TV", "Signed in · web · TV") : web ? T("已登录", "Signed in") : tv ? T("已登录 TV", "Signed in · TV")
+            : T("未登录，输入 /login 登录", "Not signed in · /login");
         var folder = FitTail(HomePath(Directory.GetCurrentDirectory()), Math.Max(10, WindowWidth() - Width(login) - 18));
         AnsiConsole.MarkupLine($"  [bold]BBDownT[/]  [{Dim}]{Esc(login)} · {Esc(folder)}[/]");
         terminal.WriteLine();
@@ -83,14 +85,14 @@ internal static class TuiApp
         var option = await Quietly(() => BuildOptionAsync(url));
         if (option is null)
         {
-            Fail(url, "无法读取配置文件，请先用命令行检查配置");
+            Fail(url, T("无法读取配置文件，请先用命令行检查配置", "Couldn't read the config file. Check it from the command line first."));
             return;
         }
 
         PreparedVideoDownload prepared;
         try
         {
-            prepared = await Spin("解析中", () => Quietly(() => Program.PrepareInteractiveAsync(option)));
+            prepared = await Spin(T("解析中", "Fetching info"), () => Quietly(() => Program.PrepareInteractiveAsync(option)));
         }
         catch (Exception e)
         {
@@ -101,13 +103,13 @@ internal static class TuiApp
         var info = prepared.Info;
         if (info is SpaceVideoInfo)
         {
-            Fail(info.Title, "UP 主空间请用命令行下载：bbdownt <链接> --download-all");
+            Fail(info.Title, T("UP 主空间请用命令行下载：bbdownt <链接> --download-all", "Download uploader spaces from the command line: bbdownt <link> --download-all"));
             return;
         }
 
         var pages = info.PagesInfo;
         var isList = info.IsBangumi || pages.Select(p => p.aid).Distinct().Count() > 1;
-        var unit = info.IsBangumi ? "集" : isList ? "个视频" : "P";
+        var unit = info.IsBangumi ? T("集", "episodes") : isList ? T("个视频", "videos") : "P";
         var chosenPages = pages;
         if (pages.Count > 1)
         {
@@ -129,7 +131,7 @@ internal static class TuiApp
         Dictionary<int, List<SkipSegment>> segments;
         try
         {
-            tracks = await Spin("读取画质", () => Quietly(() => Parser.ExtractTracksAsync(prepared.Aid, first.aid, first.cid,
+            tracks = await Spin(T("读取画质", "Loading qualities"), () => Quietly(() => Parser.ExtractTracksAsync(prepared.Aid, first.aid, first.cid,
                 first.epid, option.UseTvApi, option.UseIntlApi, option.UseAppApi, "", "", null, info.IntlSeasonId)));
             segments = await segmentLookup;
         }
@@ -142,7 +144,7 @@ internal static class TuiApp
         var summary = "";
         var duration = first.dur;
         var year = first.pubTime > 0 ? DateTimeOffset.FromUnixTimeSeconds(first.pubTime).ToLocalTime().Year.ToString() : null;
-        var minutes = duration > 0 ? $"{Math.Max(1, (int)Math.Round(duration / 60.0))} 分钟" : null;
+        var minutes = duration > 0 ? T($"{Math.Max(1, (int)Math.Round(duration / 60.0))} 分钟", $"{Math.Max(1, (int)Math.Round(duration / 60.0))} min") : null;
         var meta = string.Join(" · ", new[] { first.ownerName, year, minutes }.Where(s => !string.IsNullOrEmpty(s)));
         var encoding = Priorities(option.EncodingPriority).ToDictionary(pair => pair.Key, pair => (byte)pair.Value);
         var audios = option.VideoOnly ? [] : tracks.AudioTracks.GroupBy(a => (a.shortCodecs, a.bandwith))
@@ -154,15 +156,16 @@ internal static class TuiApp
                 .GroupBy(v => (v.dfn, v.codecs)).Select(g => g.First()).ToList();
             var rows = videos.Select(v => new[]
             {
-                v.dfn, v.codecs, $"{v.bandwith} kbps",
+                QualityNames.Display(v.dfn), v.codecs, $"{v.bandwith} kbps",
                 Size(v.size > 0 ? v.size : (duration > 0 ? duration : v.dur) * v.bandwith * 1024 / 8)
             }).ToList();
-            var preferred = Program.SortTracks(videos, Priorities(option.DfnPriority), encoding, false, option.EncodingPriorityFirst).First();
-            var index = Select(info.Title, meta, rows, videos.IndexOf(preferred), audios.Count > 1 || (segments.Count > 0 && sponsorAction == SponsorAction.Ask) ? "回车下一步" : "回车下载");
+            var preferred = Program.SortTracks(videos, Program.ParseDfnPriority(option.DfnPriority), encoding, false, option.EncodingPriorityFirst).First();
+            var index = Select(info.Title, meta, rows, videos.IndexOf(preferred), audios.Count > 1 || (segments.Count > 0 && sponsorAction == SponsorAction.Ask)
+                ? T("回车下一步", "Enter next") : T("回车下载", "Enter download"));
             if (index < 0) return;
             option.DfnPriority = videos[index].dfn;
             option.EncodingPriority = videos[index].codecs;
-            summary = $"{videos[index].dfn} {videos[index].codecs}";
+            summary = $"{QualityNames.Display(videos[index].dfn)} {videos[index].codecs}";
             videoRate = videos[index].bandwith;
         }
 
@@ -178,7 +181,8 @@ internal static class TuiApp
                     AudioName(a), $"{a.bandwith} kbps",
                     Size((duration > 0 ? duration : a.dur) * a.bandwith * 1024 / 8)
                 }).ToList();
-                var index = Select(info.Title, "选择音轨", rows, audios.IndexOf(best), segments.Count > 0 && sponsorAction == SponsorAction.Ask ? "回车下一步" : "回车下载");
+                var index = Select(info.Title, T("选择音轨", "Choose an audio track"), rows, audios.IndexOf(best),
+                    segments.Count > 0 && sponsorAction == SponsorAction.Ask ? T("回车下一步", "Enter next") : T("回车下载", "Enter download"));
                 if (index < 0) return;
                 chosen = audios[index];
             }
@@ -193,9 +197,17 @@ internal static class TuiApp
         if (segments.Count > 0 && sponsorAction == SponsorAction.Ask)
         {
             var found = segments.Values.SelectMany(list => list).ToList();
-            var scope = chosenPages.Count > 1 ? $"（{segments.Count} 个{(isList ? "" : "分P")}里）" : "";
-            List<string[]> choices = [["写成章节，播放时可以跳过"], ["直接剪掉"], ["不处理"]];
-            var choice = Select(info.Title, $"空降助手{scope}找到 {SponsorSegments.Describe(found)}", choices, 0, "回车下载");
+            var scope = chosenPages.Count > 1
+                ? T($"（{segments.Count} 个{(isList ? "" : "分P")}里）", $" in {segments.Count} {(isList ? "videos" : "parts")}")
+                : "";
+            List<string[]> choices =
+            [
+                [T("写成章节，播放时可以跳过", "Add as chapters, skippable during playback")],
+                [T("直接剪掉", "Cut them out")],
+                [T("不处理", "Leave as is")]
+            ];
+            var choice = Select(info.Title, T($"空降助手{scope}找到 {SponsorSegments.Describe(found)}", $"SponsorBlock found {SponsorSegments.Describe(found)}{scope}"),
+                choices, 0, T("回车下载", "Enter download"));
             if (choice < 0) return;
             sponsorAction = choice switch { 0 => SponsorAction.Chapter, 1 => SponsorAction.Cut, _ => SponsorAction.None };
         }
@@ -206,7 +218,7 @@ internal static class TuiApp
             _ => "none"
         };
         if (segments.Count > 0 && sponsorAction is SponsorAction.Chapter or SponsorAction.Cut)
-            summary += sponsorAction == SponsorAction.Chapter ? " · 片段写成章节" : " · 剪掉片段";
+            summary += sponsorAction == SponsorAction.Chapter ? T(" · 片段写成章节", " · segments as chapters") : T(" · 剪掉片段", " · segments cut");
 
         await RunDownloadAsync(option, prepared.Aid, info.Title, summary, chosenPages, isList, unit, estimate);
     }
@@ -295,8 +307,8 @@ internal static class TuiApp
                 return;
             }
             var size = saved.Where(File.Exists).Sum(path => new FileInfo(path).Length);
-            if (log.ToString().Contains("已存在, 跳过下载"))
-                AnsiConsole.MarkupLine($"  [{Dim}]○ {Esc(title)}    已存在，没有重新下载[/]");
+            if (states[0].Status == ItemStatus.Exists || log.ToString().Contains("已存在, 跳过下载") || log.ToString().Contains("already exists, skipping download"))
+                AnsiConsole.MarkupLine($"  [{Dim}]○ {Esc(title)}    {T("已存在，没有重新下载", "already exists, skipped")}[/]");
             else
             {
                 var space = WindowWidth() - 4;
@@ -322,7 +334,7 @@ internal static class TuiApp
             return;
         }
         var total = states.Sum(s => s.Size);
-        var count = isList ? $"{finished} {(unit == "集" ? "集" : "个")}" : $"{finished} P";
+        var count = isList ? T($"{finished} {(unit == "集" ? "集" : "个")}", $"{finished} {(finished == 1 ? unit[..^1] : unit)}") : $"{finished} P";
         var mark = finished > 0 ? "[green]✓[/]" : "[red]✗[/]";
         var detail = string.Join(" · ", new[] { summary, Size(total), FormatElapsed(clock.Elapsed) }
             .Where(x => x.Length > 0));
@@ -335,8 +347,8 @@ internal static class TuiApp
             AnsiConsole.MarkupLine($"    [{Dim}]{Esc(Fit(detail, room - 2))}[/]");
         }
         foreach (var item in failed.Take(5))
-            AnsiConsole.MarkupLine($"  [red]✗[/] {Esc(Fit(ItemTitle(item.Page, isList), 40))}  [{Dim}]{Esc(Fit(item.Error ?? "下载失败", 40))}[/]");
-        if (failed.Count > 5) AnsiConsole.MarkupLine($"    [{Dim}]还有 {failed.Count - 5} 个失败[/]");
+            AnsiConsole.MarkupLine($"  [red]✗[/] {Esc(Fit(ItemTitle(item.Page, isList), 40))}  [{Dim}]{Esc(Fit(item.Error ?? T("下载失败", "Download failed"), 40))}[/]");
+        if (failed.Count > 5) AnsiConsole.MarkupLine($"    [{Dim}]{T($"还有 {failed.Count - 5} 个失败", $"{failed.Count - 5} more failed")}[/]");
         var folder = saved.Select(Path.GetDirectoryName).FirstOrDefault(d => !string.IsNullOrEmpty(d));
         if (folder is not null) AnsiConsole.MarkupLine($"    [{Dim}]{Esc(DisplayPath(folder))}/[/]");
         terminal.WriteLine();
@@ -370,7 +382,7 @@ internal static class TuiApp
                         lines.Add($"  [green]✓[/] [{Dim}]{label}  {Size(state.Size)}[/]");
                         break;
                     case ItemStatus.Exists:
-                        lines.Add($"  [{Dim}]○ {label}  已存在[/]");
+                        lines.Add($"  [{Dim}]○ {label}  {T("已存在", "exists")}[/]");
                         break;
                     case ItemStatus.Failed:
                         lines.Add($"  [red]✗[/] {label}  [{Dim}]{Esc(Fit(state.Error ?? "", 30))}[/]");
@@ -385,26 +397,27 @@ internal static class TuiApp
         {
             var done = states.Where(s => s.Status is ItemStatus.Done or ItemStatus.Exists).ToList();
             if (done.Count > 0)
-                lines.Add($"  [green]✓[/] [{Dim}]已完成 {done.Count} 个  {Size(done.Sum(s => s.Size))}[/]");
+                lines.Add($"  [green]✓[/] [{Dim}]{T($"已完成 {done.Count} 个", $"{done.Count} done")}  {Size(done.Sum(s => s.Size))}[/]");
             var failed = states.Where(s => s.Status == ItemStatus.Failed).ToList();
             foreach (var state in failed.TakeLast(3))
                 lines.Add($"  [red]✗[/] {Esc(Fit(ItemTitle(state.Page, isList), TitleBudget(30)))}  [{Dim}]{Esc(Fit(state.Error ?? "", 24))}[/]");
-            if (failed.Count > 3) lines.Add($"    [{Dim}]另有 {failed.Count - 3} 个失败[/]");
+            if (failed.Count > 3) lines.Add($"    [{Dim}]{T($"另有 {failed.Count - 3} 个失败", $"{failed.Count - 3} more failed")}[/]");
             if (running is not null) AddRunning(running);
             var waiting = states.Count(s => s.Status == ItemStatus.Waiting);
-            if (waiting > 0) lines.Add($"  [{Dim}]○ 还有 {waiting} 个[/]");
+            if (waiting > 0) lines.Add($"  [{Dim}]○ {T($"还有 {waiting} 个", $"{waiting} remaining")}[/]");
         }
 
         var finished = states.Count(s => s.Status is not (ItemStatus.Waiting or ItemStatus.Running));
         lines.Add("");
-        var total = estimate > 0 ? $" · 共约 {Size(estimate)}" : "";
+        var total = estimate > 0 ? T($" · 共约 {Size(estimate)}", $" · about {Size(estimate)} total") : "";
         var rate = elapsed.TotalSeconds > 5 ? downloaded / elapsed.TotalSeconds : 0;
-        var left = estimate > downloaded && rate > 0 ? $" · 预计还要 {Duration((estimate - downloaded) / rate)}" : "";
+        var left = estimate > downloaded && rate > 0 ? T($" · 预计还要 {Duration((estimate - downloaded) / rate)}", $" · about {Duration((estimate - downloaded) / rate)} left") : "";
         if (isList)
             lines.Add($"  {Bar(states.Count == 0 ? 0 : (double)finished / states.Count, Math.Min(30, BarWidth(14)))}  [{Dim}]{Esc(Fit($"{finished} / {states.Count}{left}", Math.Max(8, WindowWidth() - 36)))}[/]");
         else
-            lines.Add($"  [{Dim}]第[/] {Math.Min(finished + 1, states.Count)} [{Dim}]/ {states.Count} 个{total}[/]");
-        lines.Add($"  [{Dim}]Ctrl+C 停止[/]");
+            lines.Add(T($"  [{Dim}]第[/] {Math.Min(finished + 1, states.Count)} [{Dim}]/ {states.Count} 个{total}[/]",
+                $"  [{Dim}]Part[/] {Math.Min(finished + 1, states.Count)} [{Dim}]of {states.Count}{total}[/]"));
+        lines.Add($"  [{Dim}]{T("Ctrl+C 停止", "Ctrl+C to stop")}[/]");
         return lines;
     }
 
@@ -415,9 +428,9 @@ internal static class TuiApp
         return lines;
     }
 
-    private static List<string> Hints(string text)
+    private static List<string> Hints(string text, string indent = "  ")
     {
-        var room = Math.Max(10, WindowWidth() - 4);
+        var room = Math.Max(10, WindowWidth() - 2 - indent.Length);
         var lines = new List<string>();
         var current = "";
         foreach (var part in text.Split("  ", StringSplitOptions.RemoveEmptyEntries))
@@ -426,11 +439,11 @@ internal static class TuiApp
             if (Width(candidate) <= room || current.Length == 0) current = candidate;
             else
             {
-                lines.Add($"  [{Dim}]{Esc(current)}[/]");
+                lines.Add($"{indent}[{Dim}]{Esc(current)}[/]");
                 current = part;
             }
         }
-        if (current.Length > 0) lines.Add($"  [{Dim}]{Esc(current)}[/]");
+        if (current.Length > 0) lines.Add($"{indent}[{Dim}]{Esc(current)}[/]");
         return lines;
     }
 
@@ -454,9 +467,9 @@ internal static class TuiApp
     }
 
     private static string SpeedText(double progress, double speed, string? eta = null) =>
-        progress >= 0.999 ? $"[{Dim}]正在合并[/]"
-        : speed > 0 ? $"[{Accent}]{Size(speed)}/s[/]" + (eta is null ? "" : $"  [{Dim}]还剩 {eta}[/]")
-        : $"[{Dim}]连接中[/]";
+        progress >= 0.999 ? $"[{Dim}]{T("正在合并", "Muxing")}[/]"
+        : speed > 0 ? $"[{Accent}]{Size(speed)}/s[/]" + (eta is null ? "" : $"  [{Dim}]{T($"还剩 {eta}", $"{eta} left")}[/]")
+        : $"[{Dim}]{T("连接中", "Connecting")}[/]";
 
     private static string? Remaining(double progress, double downloaded, double speed)
     {
@@ -465,9 +478,9 @@ internal static class TuiApp
     }
 
     private static string Duration(double seconds) =>
-        seconds < 60 ? $"{Math.Max(1, (int)Math.Ceiling(seconds))} 秒"
-        : seconds < 3600 ? $"{(int)Math.Ceiling(seconds / 60)} 分钟"
-        : $"{seconds / 3600:0.#} 小时";
+        seconds < 60 ? T($"{Math.Max(1, (int)Math.Ceiling(seconds))} 秒", $"{Math.Max(1, (int)Math.Ceiling(seconds))}s")
+        : seconds < 3600 ? T($"{(int)Math.Ceiling(seconds / 60)} 分钟", $"{(int)Math.Ceiling(seconds / 60)} min")
+        : T($"{seconds / 3600:0.#} 小时", $"{seconds / 3600:0.#} h");
 
     internal static string Size(double bytes)
     {
@@ -488,8 +501,8 @@ internal static class TuiApp
     private static string AudioName(Audio audio) => audio.shortCodecs switch
     {
         "M4A" or "MP4A" => "AAC",
-        "EAC3" or "EC3" => "杜比音效",
-        "FLAC" or "FLA" => "Hi-Res 无损",
+        "EAC3" or "EC3" => T("杜比音效", "Dolby Audio"),
+        "FLAC" or "FLA" => T("Hi-Res 无损", "Hi-Res lossless"),
         _ => audio.codecs
     };
 
@@ -512,25 +525,27 @@ internal static class TuiApp
         return "…" + string.Concat(runes.Skip(start).Select(r => r.ToString()));
     }
 
-    private static readonly (string Name, string Description)[] Commands =
+    private static (string Name, string Description)[] Commands =>
     [
-        ("/settings", "设置"),
-        ("/login", "登录网页账号"),
-        ("/logintv", "登录 TV 账号"),
-        ("/quit", "退出")
+        ("/settings", T("设置", "Settings")),
+        ("/login", T("登录网页账号", "Sign in with a web account")),
+        ("/logintv", T("登录 TV 账号", "Sign in with a TV account")),
+        ("/quit", T("退出", "Quit"))
     ];
 
-    private static readonly (string Key, string Description)[] Shortcuts =
+    private static (string Key, string Description)[] Shortcuts =>
     [
-        ("回车", "开始下载"),
-        ("/", "打开命令"),
-        ("Esc", "清空输入，再按一次退出"),
-        ("Ctrl+C", "立即退出")
+        (T("回车", "Enter"), T("开始下载", "Start download")),
+        ("/", T("打开命令", "Open commands")),
+        ("Esc", T("清空输入，再按一次退出", "Clear input; press again to quit")),
+        ("Ctrl+C", T("立即退出", "Quit now"))
     ];
 
-    private static string? ReadInput(string placeholder = Placeholder, string initial = "", string hint = "/ 命令   ? 快捷键",
+    private static string? ReadInput(string? placeholder = null, string initial = "", string? hint = null,
         bool command = true)
     {
+        placeholder ??= Placeholder;
+        hint ??= T("/ 命令   ? 快捷键", "/ commands   ? shortcuts");
         var editor = new LineEditor(initial);
         var inner = Math.Clamp(WindowWidth() - 8, 20, 72);
         var drawn = 0;
@@ -583,7 +598,7 @@ internal static class TuiApp
                 var matches = Matches();
                 selected = Math.Clamp(selected, 0, Math.Max(0, matches.Count - 1));
                 var width = Commands.Max(c => c.Name.Length);
-                if (matches.Count == 0) lines.Add($"    [{Dim}]没有匹配的命令[/]");
+                if (matches.Count == 0) lines.Add($"    [{Dim}]{T("没有匹配的命令", "No matching commands")}[/]");
                 for (var i = 0; i < matches.Count; i++)
                 {
                     var name = Esc(matches[i].Name.PadRight(width));
@@ -595,13 +610,14 @@ internal static class TuiApp
             }
             else if (showShortcuts)
             {
-                var width = Shortcuts.Max(s => Width(s.Key));
-                foreach (var (key, description) in Shortcuts)
+                var shortcuts = Shortcuts;
+                var width = shortcuts.Max(s => Width(s.Key));
+                foreach (var (key, description) in shortcuts)
                     lines.Add($"    {Esc(Pad(key, width))}   [{Dim}]{Esc(description)}[/]");
             }
             else
             {
-                lines.Add($"    [{Dim}]{Esc(hint)}[/]");
+                lines.AddRange(Hints(hint, "    "));
             }
             var before = drawn > 0 ? $"\u001b[{up}B\r" : "";
             up = lines.Count - 1;
@@ -694,8 +710,9 @@ internal static class TuiApp
     }
 
     private static int Select(string title, string meta, IReadOnlyList<string[]> rows, int recommended, string enter,
-        string tagLabel = "推荐")
+        string? tagLabel = null)
     {
+        tagLabel ??= T("推荐", "Recommended");
         var widths = Enumerable.Range(0, rows[0].Length).Select(c => rows.Max(r => Width(r[c]))).ToArray();
         var numeric = Enumerable.Range(0, rows[0].Length).Select(c => rows.All(r => IsQuantity(r[c]))).ToArray();
         var cursor = Math.Max(0, recommended);
@@ -715,7 +732,7 @@ internal static class TuiApp
                     lines.Add(i == cursor ? $"  [{Accent}]❯[/]  [bold]{cells}[/]{tag}" : $"     [{Dim}]{cells}[/]{tag}");
                 }
                 lines.Add("");
-                lines.AddRange(Hints($"↑↓ 选择  {enter}  Esc 取消"));
+                lines.AddRange(Hints(T($"↑↓ 选择  {enter}  Esc 取消", $"↑↓ select  {enter}  Esc cancel")));
                 drawn = Redraw(drawn, lines);
                 var key = Console.ReadKey(true);
                 switch (key.Key)
@@ -771,51 +788,64 @@ internal static class TuiApp
 
     private static readonly string[][] ApiAliases = [["--use-tv-api", "-tv"], ["--use-app-api", "-app"], ["--use-intl-api", "-intl"]];
 
-    private static readonly Setting[] Settings =
+    private static Setting[] Settings =>
     [
-        new("下载", "画质优先", ["--dfn-priority", "-q"], "text", [], "最高画质"),
-        new("下载", "编码优先", ["--encoding-priority", "-e"], "text", [], "自动"),
-        new("下载", "下载工具", ["--use-aria2c", "-aria2"], "bool", Toggle("aria2c", "内置下载器"), Default: "false"),
-        new("下载", "多线程下载", ["--multi-thread", "-mt"], "bool", Toggle("开启", "关闭"), Default: "true"),
-        new("下载", "保存位置", ["--work-dir"], "text", [], "当前目录"),
-        new("下载", "单 P 文件名", ["--file-pattern", "-F"], "text", [], "默认"),
-        new("下载", "多 P 文件名", ["--multi-file-pattern", "-M"], "text", [], "默认"),
-        new("下载", "分 P 间隔秒数", ["--delay-per-page"], "text", [], "不间隔",
-            Validate: v => double.TryParse(v, out var n) && n >= 0 ? null : "请输入秒数，比如 3"),
-        new("下载", "记录已下载", ["--save-archives-to-file"], "bool", Toggle("开启", "关闭"), Default: "false"),
+        new(T("界面", "Interface"), T("语言", "Language"), ["--ui-lang"], "choice",
+            [("auto", T("跟随系统", "Follow system")), ("zh", "中文"), ("en", "English")], Default: "auto", Validate: UiText.Validate),
 
-        new("内容", "字幕", ["--skip-subtitle"], "bool", Toggle("跳过", "下载"), Default: "false"),
-        new("内容", "AI 字幕", ["--ai-subtitle-policy"], "choice",
-            [("exclude", "不下载 AI 字幕"), ("include", "人工和 AI 字幕都下载"), ("prefer-human", "人工优先，缺的语言用 AI 补"), ("only", "只下载 AI 字幕")],
+        new(T("下载", "Download"), T("画质优先", "Preferred quality"), ["--dfn-priority", "-q"], "text", [], T("最高画质", "Highest")),
+        new(T("下载", "Download"), T("编码优先", "Preferred codec"), ["--encoding-priority", "-e"], "text", [], T("自动", "Auto")),
+        new(T("下载", "Download"), T("下载工具", "Downloader"), ["--use-aria2c", "-aria2"], "bool", Toggle("aria2c", T("内置下载器", "Built-in")), Default: "false"),
+        new(T("下载", "Download"), T("多线程下载", "Multi-threading"), ["--multi-thread", "-mt"], "bool", Toggle(T("开启", "On"), T("关闭", "Off")), Default: "true"),
+        new(T("下载", "Download"), T("保存位置", "Save to"), ["--work-dir"], "text", [], T("当前目录", "Current directory")),
+        new(T("下载", "Download"), T("单 P 文件名", "Single-part file name"), ["--file-pattern", "-F"], "text", [], T("默认", "Default")),
+        new(T("下载", "Download"), T("多 P 文件名", "Multi-part file name"), ["--multi-file-pattern", "-M"], "text", [], T("默认", "Default")),
+        new(T("下载", "Download"), T("分 P 间隔秒数", "Delay between parts"), ["--delay-per-page"], "text", [], T("不间隔", "None"),
+            Validate: v => double.TryParse(v, out var n) && n >= 0 ? null : T("请输入秒数，比如 3", "Enter a number of seconds, e.g. 3")),
+        new(T("下载", "Download"), T("记录已下载", "Download archive"), ["--save-archives-to-file"], "bool", Toggle(T("开启", "On"), T("关闭", "Off")), Default: "false"),
+
+        new(T("内容", "Content"), T("字幕", "Subtitles"), ["--skip-subtitle"], "bool", Toggle(T("跳过", "Skip"), T("下载", "Download")), Default: "false"),
+        new(T("内容", "Content"), T("AI 字幕", "AI subtitles"), ["--ai-subtitle-policy"], "choice",
+            [
+                ("exclude", T("不下载 AI 字幕", "Skip AI subtitles")),
+                ("include", T("人工和 AI 字幕都下载", "Human and AI")),
+                ("prefer-human", T("人工优先，缺的语言用 AI 补", "Human first, AI fills gaps")),
+                ("only", T("只下载 AI 字幕", "AI only"))
+            ],
             Default: "exclude", Validate: SubtitleSelection.ValidatePolicy),
-        new("内容", "字幕语言", ["--subtitle-language"], "text", [], "全部", Validate: SubtitleSelection.ValidateLanguage),
-        new("内容", "弹幕", ["--download-danmaku", "-dd"], "bool", Toggle("下载", "不下载"), Default: "false"),
-        new("内容", "弹幕格式", ["--download-danmaku-formats", "-ddf"], "text", [], "默认"),
-        new("内容", "封面", ["--skip-cover"], "bool", Toggle("跳过", "下载"), Default: "false"),
-        new("内容", "合并音视频", ["--skip-mux"], "bool", Toggle("不合并", "合并"), Default: "false"),
-        new("内容", "精简元数据", ["--simply-mux"], "bool", Toggle("开启", "关闭"), Default: "false"),
-        new("内容", "配音语言", ["--audio-language"], "text", [], "默认", Validate: AudioLanguageSelection.ValidateCode),
-        new("内容", "音轨语言标记", ["--language"], "text", [], "不设置"),
+        new(T("内容", "Content"), T("字幕语言", "Subtitle languages"), ["--subtitle-language"], "text", [], T("全部", "All"), Validate: SubtitleSelection.ValidateLanguage),
+        new(T("内容", "Content"), T("弹幕", "Danmaku"), ["--download-danmaku", "-dd"], "bool", Toggle(T("下载", "Download"), T("不下载", "Don't download")), Default: "false"),
+        new(T("内容", "Content"), T("弹幕格式", "Danmaku formats"), ["--download-danmaku-formats", "-ddf"], "text", [], T("默认", "Default")),
+        new(T("内容", "Content"), T("封面", "Cover"), ["--skip-cover"], "bool", Toggle(T("跳过", "Skip"), T("下载", "Download")), Default: "false"),
+        new(T("内容", "Content"), T("合并音视频", "Mux audio and video"), ["--skip-mux"], "bool", Toggle(T("不合并", "Don't mux"), T("合并", "Mux")), Default: "false"),
+        new(T("内容", "Content"), T("精简元数据", "Minimal metadata"), ["--simply-mux"], "bool", Toggle(T("开启", "On"), T("关闭", "Off")), Default: "false"),
+        new(T("内容", "Content"), T("配音语言", "Dubbing language"), ["--audio-language"], "text", [], T("默认", "Default"), Validate: AudioLanguageSelection.ValidateCode),
+        new(T("内容", "Content"), T("音轨语言标记", "Audio language tag"), ["--language"], "text", [], T("不设置", "Not set")),
 
-        new("空降助手", "片段处理", ["--sponsor-action"], "choice",
-            [("ask", "每次询问"), ("chapter", "写成章节"), ("cut", "直接剪掉"), ("none", "不处理")], Default: "ask",
+        new(T("空降助手", "SponsorBlock"), T("片段处理", "Segment action"), ["--sponsor-action"], "choice",
+            [
+                ("ask", T("每次询问", "Ask each time")),
+                ("chapter", T("写成章节", "Add as chapters")),
+                ("cut", T("直接剪掉", "Cut out")),
+                ("none", T("不处理", "Leave as is"))
+            ], Default: "ask",
             Validate: SponsorSegments.ValidateAction),
-        new("空降助手", "服务器", ["--sponsor-server"], "text", [], "未设置", Validate: SponsorSegments.ValidateServer),
-        new("空降助手", "片段类型", ["--sponsor-categories"], "categories", [], Validate: SponsorSegments.ValidateCategories),
+        new(T("空降助手", "SponsorBlock"), T("服务器", "Server"), ["--sponsor-server"], "text", [], T("未设置", "Not set"), Validate: SponsorSegments.ValidateServer),
+        new(T("空降助手", "SponsorBlock"), T("片段类型", "Segment types"), ["--sponsor-categories"], "categories", [], Validate: SponsorSegments.ValidateCategories),
 
-        new("解析", "解析接口", [], "api", [("web", "网页"), ("tv", "TV"), ("app", "APP"), ("intl", "国际版")], "网页"),
+        new(T("解析", "Parsing"), T("解析接口", "API"), [], "api", [("web", T("网页", "Web")), ("tv", "TV"), ("app", "APP"), ("intl", T("国际版", "International"))], T("网页", "Web")),
 
-        new("网络", "强制 HTTP", ["--force-http"], "choice", [("", "自动"), ("true", "开启"), ("false", "关闭")], "自动"),
-        new("网络", "替换下载服务器", ["--force-replace-host"], "bool", Toggle("开启", "关闭"), Default: "true"),
-        new("网络", "指定下载服务器", ["--upos-host"], "text", [], "不指定"),
-        new("网络", "允许 PCDN", ["--allow-pcdn"], "bool", Toggle("允许", "不允许"), Default: "false"),
-        new("网络", "User-Agent", ["--user-agent", "-ua"], "text", [], "自动"),
+        new(T("网络", "Network"), T("强制 HTTP", "Force HTTP"), ["--force-http"], "choice", [("", T("自动", "Auto")), ("true", T("开启", "On")), ("false", T("关闭", "Off"))], T("自动", "Auto")),
+        new(T("网络", "Network"), T("替换下载服务器", "Replace download host"), ["--force-replace-host"], "bool", Toggle(T("开启", "On"), T("关闭", "Off")), Default: "true"),
+        new(T("网络", "Network"), T("指定下载服务器", "Download host"), ["--upos-host"], "text", [], T("不指定", "Not set")),
+        new(T("网络", "Network"), T("允许 PCDN", "Allow PCDN"), ["--allow-pcdn"], "bool", Toggle(T("允许", "Allow"), T("不允许", "Don't allow")), Default: "false"),
+        new(T("网络", "Network"), "User-Agent", ["--user-agent", "-ua"], "text", [], T("自动", "Auto")),
 
-        new("工具", "ffmpeg 路径", ["--ffmpeg-path"], "text", [], "自动查找"),
-        new("工具", "用 MP4Box 合并", ["--use-mp4box"], "bool", Toggle("开启", "关闭"), Default: "false"),
-        new("工具", "MP4Box 路径", ["--mp4box-path"], "text", [], "自动查找"),
-        new("工具", "aria2c 路径", ["--aria2c-path"], "text", [], "自动查找"),
-        new("工具", "aria2c 参数", ["--aria2c-args"], "text", [], "默认")
+        new(T("工具", "Tools"), T("ffmpeg 路径", "ffmpeg path"), ["--ffmpeg-path"], "text", [], T("自动查找", "Auto-detect")),
+        new(T("工具", "Tools"), T("用 MP4Box 合并", "Mux with MP4Box"), ["--use-mp4box"], "bool", Toggle(T("开启", "On"), T("关闭", "Off")), Default: "false"),
+        new(T("工具", "Tools"), T("MP4Box 路径", "MP4Box path"), ["--mp4box-path"], "text", [], T("自动查找", "Auto-detect")),
+        new(T("工具", "Tools"), T("aria2c 路径", "aria2c path"), ["--aria2c-path"], "text", [], T("自动查找", "Auto-detect")),
+        new(T("工具", "Tools"), T("aria2c 参数", "aria2c arguments"), ["--aria2c-args"], "text", [], T("默认", "Default"))
     ];
 
     private static string SettingValue(Setting setting, ConfigFileEditor editor)
@@ -853,7 +883,7 @@ internal static class TuiApp
         {
             "bool" or "api" or "choice" => setting.Choices.FirstOrDefault(c => c.Value.Equals(value, StringComparison.OrdinalIgnoreCase)).Label
                 ?? (value.Length == 0 ? setting.Empty : value),
-            "categories" => string.Join("、", SponsorSegments.Split(value).Select(SponsorSegments.Name)),
+            "categories" => string.Join(T("、", ", "), SponsorSegments.Split(value).Select(SponsorSegments.Name)),
             _ => value.Length == 0 ? setting.Empty : value
         };
     }
@@ -888,22 +918,23 @@ internal static class TuiApp
         var cursor = 0;
         var drawn = 0;
         string? note = null;
-        var labelWidth = Settings.Max(s => Width(s.Label));
         while (true)
         {
+            var settings = Settings;
+            var labelWidth = settings.Max(s => Width(s.Label));
             var editor = ConfigFileEditor.Load(path);
             var rows = new List<(string Line, int Index)>();
             string? group = null;
-            for (var i = 0; i < Settings.Length; i++)
+            for (var i = 0; i < settings.Length; i++)
             {
-                if (Settings[i].Group != group)
+                if (settings[i].Group != group)
                 {
-                    group = Settings[i].Group;
+                    group = settings[i].Group;
                     if (rows.Count > 0) rows.Add(("", -1));
                     rows.Add(($"  [bold]{Esc(group)}[/]", -1));
                 }
-                var value = Esc(Fit(SettingText(Settings[i], editor), Math.Max(10, WindowWidth() - labelWidth - 10)));
-                var label = Esc(Pad(Settings[i].Label, labelWidth));
+                var value = Esc(Fit(SettingText(settings[i], editor), Math.Max(10, WindowWidth() - labelWidth - 10)));
+                var label = Esc(Pad(settings[i].Label, labelWidth));
                 rows.Add((i == cursor ? $"  [{Accent}]❯[/] {label}  [{Accent}]{value}[/]" : $"    {label}  [{Dim}]{value}[/]", i));
             }
             var window = Math.Max(6, WindowHeight() - 10);
@@ -911,30 +942,30 @@ internal static class TuiApp
             var top = Math.Clamp(at - window / 2, 0, Math.Max(0, rows.Count - window));
             var lines = new List<string>
             {
-                $"  [bold]设置[/]  [{Dim}]{Esc(FitTail(HomePath(path), Math.Max(10, WindowWidth() - 12)))}[/]",
+                $"  [bold]{T("设置", "Settings")}[/]  [{Dim}]{Esc(FitTail(HomePath(path), Math.Max(10, WindowWidth() - 12)))}[/]",
                 ""
             };
             lines.AddRange(rows.Skip(top).Take(window).Select(r => r.Line));
-            if (rows.Count > window) lines.Add($"    [{Dim}]{(top + window < rows.Count ? "↓ 还有更多" : "↑ 已到底")}[/]");
+            if (rows.Count > window) lines.Add($"    [{Dim}]{(top + window < rows.Count ? T("↓ 还有更多", "↓ more") : T("↑ 已到底", "↑ end"))}[/]");
             lines.Add("");
             if (note is not null) lines.Add($"  {note}");
-            lines.AddRange(Hints("↑↓ 选择  回车修改  Esc 返回"));
+            lines.AddRange(Hints(T("↑↓ 选择  回车修改  Esc 返回", "↑↓ select  Enter edit  Esc back")));
             Show(false);
             drawn = Redraw(drawn, lines);
             var key = Console.ReadKey(true);
             switch (key.Key)
             {
                 case ConsoleKey.UpArrow:
-                    cursor = (cursor + Settings.Length - 1) % Settings.Length;
+                    cursor = (cursor + settings.Length - 1) % settings.Length;
                     break;
                 case ConsoleKey.DownArrow:
-                    cursor = (cursor + 1) % Settings.Length;
+                    cursor = (cursor + 1) % settings.Length;
                     break;
                 case ConsoleKey.PageUp:
                     cursor = Math.Max(0, cursor - window);
                     break;
                 case ConsoleKey.PageDown:
-                    cursor = Math.Min(Settings.Length - 1, cursor + window);
+                    cursor = Math.Min(settings.Length - 1, cursor + window);
                     break;
                 case ConsoleKey.Escape:
                     Redraw(drawn, []);
@@ -944,7 +975,7 @@ internal static class TuiApp
                     Redraw(drawn, []);
                     drawn = 0;
                     Show(true);
-                    note = EditSetting(Settings[cursor], editor);
+                    note = EditSetting(settings[cursor], editor);
                     break;
             }
         }
@@ -962,7 +993,8 @@ internal static class TuiApp
                 var rows = setting.Choices.Select(c => new[] { c.Label }).ToList();
                 var current = SettingValue(setting, editor);
                 var index = Select(setting.Label, "", rows,
-                    Array.FindIndex(setting.Choices, c => c.Value.Equals(current, StringComparison.OrdinalIgnoreCase)), "回车确定", "当前");
+                    Array.FindIndex(setting.Choices, c => c.Value.Equals(current, StringComparison.OrdinalIgnoreCase)),
+                    T("回车确定", "Enter confirm"), T("当前", "Current"));
                 if (index < 0) return null;
                 value = setting.Choices[index].Value;
                 break;
@@ -976,8 +1008,8 @@ internal static class TuiApp
             }
             default:
             {
-                var input = ReadInput($"留空表示默认（{setting.Empty}）", SettingValue(setting, editor),
-                    $"{setting.Label} · 回车保存  Esc 取消", command: false);
+                var input = ReadInput(T($"留空表示默认（{setting.Empty}）", $"Leave empty for the default ({setting.Empty})"), SettingValue(setting, editor),
+                    T($"{setting.Label} · 回车保存  Esc 取消", $"{setting.Label} · Enter save  Esc cancel"), command: false);
                 if (input is null) return null;
                 value = input.Trim();
                 break;
@@ -986,7 +1018,13 @@ internal static class TuiApp
         if (!string.IsNullOrEmpty(value) && setting.Validate?.Invoke(value) is { } error)
             return $"[red]✗[/] [{Dim}]{Esc(error)}[/]";
         SaveSetting(setting, editor, value);
-        return $"[{Accent}]已保存[/] [{Dim}]{Esc(setting.Label)}：{Esc(SettingText(setting, editor))}[/]";
+        if (setting.Aliases.Contains("--ui-lang"))
+        {
+            UiText.Apply(value);
+            setting = Settings.First(s => s.Aliases.Contains("--ui-lang"));
+        }
+        return T($"[{Accent}]已保存[/] [{Dim}]{Esc(setting.Label)}：{Esc(SettingText(setting, editor))}[/]",
+            $"[{Accent}]Saved[/] [{Dim}]{Esc(setting.Label)}: {Esc(SettingText(setting, editor))}[/]");
     }
 
     private static List<string>? PickCategories(ISet<string> current)
@@ -1000,7 +1038,7 @@ internal static class TuiApp
         {
             while (true)
             {
-                var lines = new List<string> { "  [bold]片段类型[/]", $"  [{Dim}]已选[/] [{Accent}]{picked.Count}[/]", "" };
+                var lines = new List<string> { $"  [bold]{T("片段类型", "Segment types")}[/]", $"  [{Dim}]{T("已选", "Selected")}[/] [{Accent}]{picked.Count}[/]", "" };
                 for (var i = 0; i < all.Count; i++)
                 {
                     var mark = picked.Contains(all[i]) ? $"[{Accent}]●[/]" : $"[{Dim}]○[/]";
@@ -1008,7 +1046,7 @@ internal static class TuiApp
                     lines.Add(i == cursor ? $"  [{Accent}]❯[/] {mark}  [bold]{name}[/]" : $"    {mark}  {name}");
                 }
                 lines.Add("");
-                lines.AddRange(Hints("空格 勾选  A 全选/全不选  回车保存  Esc 取消"));
+                lines.AddRange(Hints(T("空格 勾选  A 全选/全不选  回车保存  Esc 取消", "Space toggle  A all/none  Enter save  Esc cancel")));
                 drawn = Redraw(drawn, lines);
                 var key = Console.ReadKey(true);
                 switch (key.Key)
@@ -1067,8 +1105,8 @@ internal static class TuiApp
                 var lines = new List<string>
                 {
                     $"  [bold]{Esc(Fit(title, WindowWidth() - 4))}[/]",
-                    $"  [{Dim}]{Esc(meta)} · 已选[/] [{Accent}]{chosen.Count}{(isList ? "" : " P")}[/]"
-                        + (minutes > 0 ? $" [{Dim}]· 约 {minutes} 分钟[/]" : ""),
+                    $"  [{Dim}]{Esc(meta)} · {T("已选", "selected")}[/] [{Accent}]{chosen.Count}{(isList ? "" : " P")}[/]"
+                        + (minutes > 0 ? $" [{Dim}]· {T($"约 {minutes} 分钟", $"about {minutes} min")}[/]" : ""),
                     ""
                 };
                 var budget = Math.Min(TitleBudget(labelWidth + 18 + (isList ? 12 : 0)), order.Max(p => Width(p.title)));
@@ -1090,15 +1128,15 @@ internal static class TuiApp
                 {
                     var end = Math.Min(order.Count, top + window);
                     var more = order.Count - end;
-                    lines.Add($"       [{Dim}]{top + 1}–{end} / {order.Count}{(more > 0 ? $"  ↓ 还有 {more} 个" : "")}[/]");
+                    lines.Add($"       [{Dim}]{top + 1}–{end} / {order.Count}{(more > 0 ? T($"  ↓ 还有 {more} 个", $"  ↓ {more} more") : "")}[/]");
                 }
                 lines.Add("");
                 if (search is not null)
-                    lines.Add($"  [{Accent}]搜索[/] {Esc(FitTail(search, Math.Max(6, WindowWidth() - 30)))}[{Accent}]▏[/]  [{Dim}]回车或 Esc 结束[/]");
+                    lines.Add($"  [{Accent}]{T("搜索", "Search")}[/] {Esc(FitTail(search, Math.Max(6, WindowWidth() - 30)))}[{Accent}]▏[/]  [{Dim}]{T("回车或 Esc 结束", "Enter or Esc to finish")}[/]");
                 else if (jump.Length > 0)
-                    lines.Add($"  [{Accent}]跳转到 {jump}[/]  [{Dim}]Esc 取消[/]");
+                    lines.Add($"  [{Accent}]{T($"跳转到 {jump}", $"Go to {jump}")}[/]  [{Dim}]{T("Esc 取消", "Esc cancel")}[/]");
                 else
-                    lines.AddRange(Hints("空格 勾选  A 全选/全不选  数字 跳转  S 搜索  回车 下一步  Esc 取消"));
+                    lines.AddRange(Hints(T("空格 勾选  A 全选/全不选  数字 跳转  S 搜索  回车 下一步  Esc 取消", "Space toggle  A all/none  0-9 jump  S search  Enter next  Esc cancel")));
                 drawn = Redraw(drawn, lines);
 
                 var key = Console.ReadKey(true);
@@ -1202,7 +1240,9 @@ internal static class TuiApp
     }
 
     private static string FormatElapsed(TimeSpan elapsed) =>
-        elapsed.TotalMinutes >= 1 ? $"{(int)Math.Round(elapsed.TotalMinutes)} 分钟" : $"{Math.Max(1, (int)elapsed.TotalSeconds)} 秒";
+        elapsed.TotalMinutes >= 1
+            ? T($"{(int)Math.Round(elapsed.TotalMinutes)} 分钟", $"{(int)Math.Round(elapsed.TotalMinutes)} min")
+            : T($"{Math.Max(1, (int)elapsed.TotalSeconds)} 秒", $"{Math.Max(1, (int)elapsed.TotalSeconds)}s");
 
     private static string Esc(string text) => Markup.Escape(text);
 

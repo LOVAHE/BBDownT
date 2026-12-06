@@ -13,6 +13,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using BBDownT.Core.Util;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -69,44 +70,44 @@ internal static partial class BBDownTSelfUpdater
                 && File.Exists(Path.Combine(Path.GetDirectoryName(entryPath)!, "DotnetToolSettings.xml"));
             var installation = DetectInstallation(Environment.ProcessPath, location, toolSettings);
             if (installation == InstallationKind.DotnetTool)
-                throw new InvalidOperationException("检测到 Dotnet Tool 安装，请按安装方式更新：全局使用 dotnet tool update --global BBDownT；本地使用 dotnet tool update --local BBDownT；自定义目录使用 dotnet tool update --tool-path <目录> BBDownT。");
+                throw new InvalidOperationException(T("检测到 Dotnet Tool 安装，请按安装方式更新：全局使用 dotnet tool update --global BBDownT；本地使用 dotnet tool update --local BBDownT；自定义目录使用 dotnet tool update --tool-path <目录> BBDownT。", "Installed as a .NET tool. Update it the same way you installed it: dotnet tool update --global BBDownT (global), dotnet tool update --local BBDownT (local), or dotnet tool update --tool-path <dir> BBDownT (custom directory)."));
             if (installation != InstallationKind.Standalone)
-                throw new InvalidOperationException("当前为 DLL 或开发运行方式，请更新原发布目录或改用官方独立可执行程序；不会替换 dotnet 或启动器。");
+                throw new InvalidOperationException(T("当前为 DLL 或开发运行方式，请更新原发布目录或改用官方独立可执行程序；不会替换 dotnet 或启动器。", "Running from a DLL or a dev build. Update the original release directory or switch to the official standalone executable; dotnet and launchers are never replaced."));
 
             string platform = OperatingSystem.IsWindows() ? "win" : OperatingSystem.IsLinux() ? "linux" : OperatingSystem.IsMacOS() ? "osx" : "";
             string assetName = GetAssetName(platform, RuntimeInformation.ProcessArchitecture);
-            string executable = Environment.ProcessPath ?? throw new InvalidOperationException("无法确定当前程序路径");
+            string executable = Environment.ProcessPath ?? throw new InvalidOperationException(T("无法确定当前程序路径", "Couldn't determine the program path"));
             var file = new FileInfo(executable);
             if (file.LinkTarget is not null)
-                executable = file.ResolveLinkTarget(true)?.FullName ?? throw new IOException("无法解析程序符号链接");
+                executable = file.ResolveLinkTarget(true)?.FullName ?? throw new IOException(T("无法解析程序符号链接", "Couldn't resolve the program symlink"));
 
-            var current = CurrentVersion() ?? throw new InvalidOperationException("无法识别当前程序版本");
+            var current = CurrentVersion() ?? throw new InvalidOperationException(T("无法识别当前程序版本", "Couldn't determine the current version"));
             // Update traffic never shares Bilibili cookies or permissive TLS settings.
             using var client = new HttpClient(new HttpClientHandler { UseCookies = false })
             {
                 Timeout = Timeout.InfiniteTimeSpan,
                 MaxResponseContentBufferSize = 2 * 1024 * 1024
             };
-            Console.WriteLine($"检查最新版本（当前 {current}）...");
+            Console.WriteLine(T($"检查最新版本（当前 {current}）...", $"Checking for updates (current: {current})..."));
             var result = await UpdateAsync(client, executable, current, assetName,
                 OperatingSystem.IsWindows(), VerifyExecutableAsync, cancellation.Token);
             if (result is null)
-                Console.WriteLine("当前已是最新版本，无需更新。");
+                Console.WriteLine(T("当前已是最新版本，无需更新。", "Already up to date."));
             else
             {
-                Console.WriteLine($"已更新至 {result.Value.Version}，下次启动生效：{executable}");
-                Console.WriteLine($"旧版本备份：{result.Value.BackupPath}");
+                Console.WriteLine(T($"已更新至 {result.Value.Version}，下次启动生效：{executable}", $"Updated to {result.Value.Version}; takes effect next launch: {executable}"));
+                Console.WriteLine(T($"旧版本备份：{result.Value.BackupPath}", $"Previous version backed up to: {result.Value.BackupPath}"));
             }
             return 0;
         }
         catch (OperationCanceledException)
         {
-            Console.Error.WriteLine("更新已取消或超时，当前程序未替换。");
+            Console.Error.WriteLine(T("更新已取消或超时，当前程序未替换。", "Update canceled or timed out; the current program was not replaced."));
             return 1;
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"更新失败：{ErrorText.Describe(ex)}");
+            Console.Error.WriteLine(T($"更新失败：{ErrorText.Describe(ex)}", $"Update failed: {ErrorText.Describe(ex)}"));
             return 1;
         }
         finally
@@ -135,7 +136,7 @@ internal static partial class BBDownTSelfUpdater
     internal static string GetAssetName(string platform, Architecture architecture)
     {
         if (platform is not ("win" or "linux" or "osx") || architecture is not (Architecture.X64 or Architecture.Arm64))
-            throw new PlatformNotSupportedException("当前系统或架构没有可用的官方更新包");
+            throw new PlatformNotSupportedException(T("当前系统或架构没有可用的官方更新包", "No official update package for this OS or architecture"));
         string arch = architecture == Architecture.X64 ? "x64" : "arm64";
         return $"BBDownT_{platform}-{arch}" + (platform == "win" ? ".exe" : "");
     }
@@ -159,7 +160,7 @@ internal static partial class BBDownTSelfUpdater
         var matches = release.GetProperty("assets").EnumerateArray()
             .Where(asset => asset.GetProperty("name").GetString() == assetName).ToArray();
         if (matches.Length != 1)
-            throw new InvalidDataException($"版本 {tag} 中没有唯一匹配的更新包：{assetName}");
+            throw new InvalidDataException(T($"版本 {tag} 中没有唯一匹配的更新包：{assetName}", $"Release {tag} has no single matching update package: {assetName}"));
         var asset = matches[0];
         long size = asset.GetProperty("size").GetInt64();
         string digest = asset.GetProperty("digest").GetString() ?? "";
@@ -168,7 +169,7 @@ internal static partial class BBDownTSelfUpdater
             || !digest.StartsWith("sha256:", StringComparison.Ordinal) || digest.Length != 71
             || !digest[7..].All(Uri.IsHexDigit)
             || asset.GetProperty("browser_download_url").GetString() != expectedUrl)
-            throw new InvalidDataException("更新包的地址、大小或 SHA-256 校验信息无效");
+            throw new InvalidDataException(T("更新包的地址、大小或 SHA-256 校验信息无效", "The update package URL, size or SHA-256 is invalid"));
         return new ReleaseAsset(latest, assetName, new Uri(expectedUrl), size, digest[7..]);
     }
 
@@ -201,7 +202,7 @@ internal static partial class BBDownTSelfUpdater
         if (asset is null) return null;
 
         executable = Path.GetFullPath(executable);
-        if (!File.Exists(executable)) throw new FileNotFoundException("当前可执行文件不存在", executable);
+        if (!File.Exists(executable)) throw new FileNotFoundException(T("当前可执行文件不存在", "The current executable doesn't exist"), executable);
         string lockPath = executable + ".update.lock";
         using var updateLock = AcquireUpdateLock(lockPath);
         string suffix = Guid.NewGuid().ToString("N");
@@ -210,14 +211,14 @@ internal static partial class BBDownTSelfUpdater
         bool stagedCreated = false;
         try
         {
-            Console.WriteLine($"下载 {asset.Name}（{asset.Version}）...");
+            Console.WriteLine(T($"下载 {asset.Name}（{asset.Version}）...", $"Downloading {asset.Name} ({asset.Version})..."));
             using var downloadRequest = CreateRequest(asset.Url.AbsoluteUri);
             using var download = await client.SendAsync(downloadRequest, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
             download.EnsureSuccessStatusCode();
             if (download.StatusCode != HttpStatusCode.OK)
-                throw new InvalidDataException("更新包下载未返回完整文件");
+                throw new InvalidDataException(T("更新包下载未返回完整文件", "The update package download is incomplete"));
             if (download.Content.Headers.ContentLength is long contentLength && contentLength != asset.Size)
-                throw new InvalidDataException("更新包大小与发布信息不一致");
+                throw new InvalidDataException(T("更新包大小与发布信息不一致", "The update package size doesn't match the release info"));
             await using (var output = new FileStream(staged, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             {
                 stagedCreated = true;
@@ -229,12 +230,12 @@ internal static partial class BBDownTSelfUpdater
                 while ((count = await input.ReadAsync(buffer, cancellationToken)) != 0)
                 {
                     received += count;
-                    if (received > asset.Size) throw new InvalidDataException("更新包超过预期大小");
+                    if (received > asset.Size) throw new InvalidDataException(T("更新包超过预期大小", "The update package is larger than expected"));
                     hash.AppendData(buffer, 0, count);
                     await output.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
                 }
                 if (received != asset.Size || !Convert.ToHexString(hash.GetHashAndReset()).Equals(asset.Sha256, StringComparison.OrdinalIgnoreCase))
-                    throw new InvalidDataException("更新包 SHA-256 或大小校验失败，未替换当前程序");
+                    throw new InvalidDataException(T("更新包 SHA-256 或大小校验失败，未替换当前程序", "The update package failed the SHA-256 or size check; the current program was not replaced"));
                 output.Flush(flushToDisk: true);
             }
 
@@ -265,7 +266,7 @@ internal static partial class BBDownTSelfUpdater
                 try { File.Move(backup, executable); }
                 catch (Exception rollbackError)
                 {
-                    throw new IOException($"替换及回滚失败，旧程序仍保存在 {backup}，请手动恢复原文件名。",
+                    throw new IOException(T($"替换及回滚失败，旧程序仍保存在 {backup}，请手动恢复原文件名。", $"Replacing and rolling back both failed. The old program is still at {backup}; restore its original file name manually."),
                         new AggregateException(installError, rollbackError));
                 }
                 throw;
@@ -293,7 +294,7 @@ internal static partial class BBDownTSelfUpdater
             try { File.Move(staged, executable, overwrite: true); }
             catch (Exception ex)
             {
-                throw new IOException($"替换失败，旧版本备份保存在 {backup}。", ex);
+                throw new IOException(T($"替换失败，旧版本备份保存在 {backup}。", $"Replace failed. The previous version is backed up at {backup}."), ex);
             }
         }
     }
@@ -308,7 +309,7 @@ internal static partial class BBDownTSelfUpdater
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Console.WriteLine("无法检查更早的版本备份，请手动清理。");
+            Console.WriteLine(T("无法检查更早的版本备份，请手动清理。", "Couldn't check older version backups; clean them up manually."));
             return;
         }
         foreach (var path in candidates)
@@ -319,11 +320,11 @@ internal static partial class BBDownTSelfUpdater
             try
             {
                 File.Delete(path);
-                Console.WriteLine($"已删除更早的版本备份：{path}");
+                Console.WriteLine(T($"已删除更早的版本备份：{path}", $"Deleted older version backup: {path}"));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Console.WriteLine($"无法删除更早的版本备份，请手动删除：{path}");
+                Console.WriteLine(T($"无法删除更早的版本备份，请手动删除：{path}", $"Couldn't delete older version backup; delete it manually: {path}"));
             }
         }
     }
@@ -346,7 +347,7 @@ internal static partial class BBDownTSelfUpdater
             RedirectStandardOutput = true, RedirectStandardError = true
         };
         start.ArgumentList.Add("--version");
-        using var process = Process.Start(start) ?? throw new IOException("无法启动更新包进行版本检查");
+        using var process = Process.Start(start) ?? throw new IOException(T("无法启动更新包进行版本检查", "Couldn't start the update package to check its version"));
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         try
@@ -357,7 +358,7 @@ internal static partial class BBDownTSelfUpdater
             string text = (await output).Trim().Split('+')[0];
             await error;
             if (process.ExitCode != 0 || !ReleaseVersion.TryParse(text, out var version) || version != expected)
-                throw new InvalidDataException("更新包无法运行或版本号与发布信息不一致");
+                throw new InvalidDataException(T("更新包无法运行或版本号与发布信息不一致", "The update package won't run or its version doesn't match the release info"));
         }
         catch
         {

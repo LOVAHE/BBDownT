@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using static BBDownT.Core.Entity.Entity;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -25,17 +26,17 @@ internal static class SponsorSegments
 {
     internal const string DefaultCategories = "sponsor,selfpromo,interaction";
 
-    private static readonly Dictionary<string, string> Names = new()
+    private static Dictionary<string, string> Names => new()
     {
-        ["sponsor"] = "恰饭",
-        ["selfpromo"] = "自我推广",
-        ["interaction"] = "三连提醒",
-        ["intro"] = "片头",
-        ["outro"] = "片尾",
-        ["preview"] = "预告回顾",
-        ["filler"] = "闲聊离题",
-        ["music_offtopic"] = "非音乐部分",
-        ["padding"] = "空白"
+        ["sponsor"] = T("恰饭", "Sponsor"),
+        ["selfpromo"] = T("自我推广", "Self-promotion"),
+        ["interaction"] = T("三连提醒", "Interaction reminder"),
+        ["intro"] = T("片头", "Intro"),
+        ["outro"] = T("片尾", "Outro"),
+        ["preview"] = T("预告回顾", "Preview/recap"),
+        ["filler"] = T("闲聊离题", "Off-topic filler"),
+        ["music_offtopic"] = T("非音乐部分", "Non-music section"),
+        ["padding"] = T("空白", "Blank padding")
     };
 
     private static readonly HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(10) };
@@ -48,10 +49,13 @@ internal static class SponsorSegments
         string.IsNullOrEmpty(server)
         || Uri.TryCreate(server, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && string.IsNullOrEmpty(uri.Query)
             ? null
-            : "空降助手服务器地址需要是 http 或 https 开头的完整地址";
+            : T("空降助手服务器地址需要是 http 或 https 开头的完整地址", "The SponsorBlock server must be a full http or https URL");
 
     internal static string? ValidateAction(string? action) =>
-        ParseAction(action) is null ? "片段处理方式只能是 ask（每次询问）、chapter（写成章节）、cut（直接剪掉）或 none（不处理）" : null;
+        ParseAction(action) is null
+            ? T("片段处理方式只能是 ask（每次询问）、chapter（写成章节）、cut（直接剪掉）或 none（不处理）",
+                "Segment action must be ask (ask each time), chapter (add as chapters), cut (cut out) or none (leave as is)")
+            : null;
 
     internal static SponsorAction? ParseAction(string? action) => action?.Trim().ToLowerInvariant() switch
     {
@@ -66,7 +70,8 @@ internal static class SponsorSegments
     {
         var unknown = Split(categories).Where(category => !Names.ContainsKey(category)).ToArray();
         return unknown.Length == 0 ? null
-            : $"无法识别的片段类型: {string.Join(", ", unknown)}；可选 {string.Join(", ", Names.Keys)}";
+            : T($"无法识别的片段类型: {string.Join(", ", unknown)}；可选 {string.Join(", ", Names.Keys)}",
+                $"Unknown segment type: {string.Join(", ", unknown)}. Valid types: {string.Join(", ", Names.Keys)}");
     }
 
     internal static HashSet<string> Split(string? categories) =>
@@ -200,7 +205,7 @@ internal static class SponsorSegments
             var skip = segments.FirstOrDefault(s => middle >= s.Start && middle < s.End);
             var title = skip is not null
                 ? Name(skip.Category)
-                : chapters.FirstOrDefault(c => middle >= c.start && middle < c.end)?.title ?? "正片";
+                : chapters.FirstOrDefault(c => middle >= c.start && middle < c.end)?.title ?? T("正片", "Main content");
             if (points.Count > 0 && points[^1].title == title && points[^1].end == from)
                 points[^1].end = to;
             else
@@ -239,9 +244,12 @@ internal static class SponsorSegments
 
     internal static string Describe(IReadOnlyCollection<SkipSegment> segments)
     {
-        var parts = segments.GroupBy(s => s.Category).Select(g => $"{g.Count()} 段{Name(g.Key)}");
+        var parts = segments.GroupBy(s => s.Category).Select(g => T($"{g.Count()} 段{Name(g.Key)}", $"{Name(g.Key)} ×{g.Count()}"));
         var total = TimeSpan.FromSeconds(segments.Sum(s => s.End - s.Start));
-        var length = total.TotalMinutes >= 1 ? $"{(int)total.TotalMinutes} 分 {total.Seconds:00} 秒" : $"{Math.Max(1, (int)Math.Round(total.TotalSeconds))} 秒";
-        return $"{string.Join("、", parts)}，共 {length}";
+        var seconds = Math.Max(1, (int)Math.Round(total.TotalSeconds));
+        var length = total.TotalMinutes >= 1
+            ? T($"{(int)total.TotalMinutes} 分 {total.Seconds:00} 秒", $"{(int)total.TotalMinutes}m {total.Seconds:00}s")
+            : T($"{seconds} 秒", $"{seconds}s");
+        return T($"{string.Join("、", parts)}，共 {length}", $"{string.Join(", ", parts)} ({length} total)");
     }
 }

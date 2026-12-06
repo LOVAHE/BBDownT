@@ -98,7 +98,7 @@ public class CommandLineInvokerTests
         var registered = CommandLineInvoker.GetRootCommand(_ => Task.CompletedTask).Options
             .Where(option => option is not HelpOption and not VersionOption)
             .Select(option => option.Name)
-            .Where(alias => alias != "--config-file")
+            .Where(alias => alias != "--config-file" && alias != "--ui-lang")
             .Order();
         var covered = BoundOptions.Select(row => (string)row[0]).Order();
 

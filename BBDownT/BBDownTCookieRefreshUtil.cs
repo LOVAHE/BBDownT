@@ -14,6 +14,7 @@ using System.Threading.Tasks;
 using BBDownT.Core;
 using BBDownT.Core.Util;
 using static BBDownT.Core.Logger;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -70,24 +71,24 @@ JNrRuoEUXpabUzGB8QIDAQAB
             var refreshState = await GetCookieRefreshStateAsync(client, Config.COOKIE);
             if (!refreshState.Refresh)
             {
-                LogDebug("Cookie无需刷新");
+                LogDebug(T("Cookie无需刷新", "Cookie doesn't need refreshing"));
                 return;
             }
 
             if (string.IsNullOrWhiteSpace(cookieFilePath))
             {
-                LogWarn("当前Cookie已过期，可执行 BBDownT login 改用本地登录文件。");
+                LogWarn(T("当前Cookie已过期，可执行 BBDownT login 改用本地登录文件。", "The current Cookie has expired. Run BBDownT login to use a local login file instead."));
                 return;
             }
 
             var oldRefreshToken = GetRefreshToken(cookies);
             if (string.IsNullOrWhiteSpace(oldRefreshToken))
             {
-                LogWarn("当前Cookie需要刷新，但缺少ac_time_value，请重新执行 BBDownT login 后再试。");
+                LogWarn(T("当前Cookie需要刷新，但缺少ac_time_value，请重新执行 BBDownT login 后再试。", "The current Cookie needs refreshing but ac_time_value is missing. Run BBDownT login again and retry."));
                 return;
             }
 
-            Log("检测到Cookie需要刷新，正在自动刷新...");
+            Log(T("检测到Cookie需要刷新，正在自动刷新...", "Cookie needs refreshing, refreshing automatically..."));
             var refreshCsrf = await GetRefreshCsrfAsync(client, Config.COOKIE, refreshState.Timestamp);
             var refreshResult = await RefreshCookieAsync(client, Config.COOKIE, cookies["bili_jct"], refreshCsrf, oldRefreshToken);
 
@@ -99,11 +100,12 @@ JNrRuoEUXpabUzGB8QIDAQAB
             }
             catch (Exception ex)
             {
-                LogWarn($"新Cookie已保存并在使用，但确认刷新请求失败。原因：{ErrorText.Describe(ex)}");
+                LogWarn(T($"新Cookie已保存并在使用，但确认刷新请求失败。原因：{ErrorText.Describe(ex)}",
+                    $"The new Cookie is saved and in use, but confirming the refresh failed. Reason: {ErrorText.Describe(ex)}"));
                 return;
             }
 
-            Log("Cookie刷新成功");
+            Log(T("Cookie刷新成功", "Cookie refreshed"));
         }
         catch (Exception ex)
         {
@@ -191,8 +193,8 @@ JNrRuoEUXpabUzGB8QIDAQAB
         var root = doc.RootElement;
         if (!root.TryGetProperty("code", out var codeElement) || codeElement.GetInt32() != 0)
         {
-            var message = root.TryGetProperty("message", out var messageElement) ? messageElement.ToString() : "未知错误";
-            throw new InvalidOperationException($"检查Cookie刷新状态失败: {message}");
+            var message = root.TryGetProperty("message", out var messageElement) ? messageElement.ToString() : T("未知错误", "unknown error");
+            throw new InvalidOperationException(T($"检查Cookie刷新状态失败: {message}", $"Couldn't check Cookie refresh status: {message}"));
         }
 
         var data = root.GetProperty("data");
@@ -203,7 +205,8 @@ JNrRuoEUXpabUzGB8QIDAQAB
 
     internal static string FormatRefreshFailureMessage(Exception exception)
     {
-        return $"自动刷新 Cookie 失败，将继续使用当前 Cookie。原因：{ErrorText.Describe(exception)}";
+        return T($"自动刷新 Cookie 失败，将继续使用当前 Cookie。原因：{ErrorText.Describe(exception)}",
+            $"Couldn't refresh the Cookie automatically; keeping the current one. Reason: {ErrorText.Describe(exception)}");
     }
 
     private static async Task<string> GetRefreshCsrfAsync(HttpClient client, string cookieHeader, long timestamp)
@@ -212,7 +215,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
-            throw new InvalidOperationException("correspondPath过期或错误");
+            throw new InvalidOperationException(T("correspondPath过期或错误", "correspondPath is expired or invalid"));
         }
         response.EnsureSuccessStatusCode();
 
@@ -220,7 +223,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
         var match = RefreshCsrfRegex.Match(html);
         if (!match.Success)
         {
-            throw new InvalidOperationException("获取refresh_csrf失败");
+            throw new InvalidOperationException(T("获取refresh_csrf失败", "Couldn't get refresh_csrf"));
         }
 
         return WebUtility.HtmlDecode(match.Groups[1].Value);
@@ -245,15 +248,15 @@ JNrRuoEUXpabUzGB8QIDAQAB
         var root = doc.RootElement;
         if (!root.TryGetProperty("code", out var codeElement) || codeElement.GetInt32() != 0)
         {
-            var message = root.TryGetProperty("message", out var messageElement) ? messageElement.ToString() : "未知错误";
-            throw new InvalidOperationException($"刷新Cookie失败: {message}");
+            var message = root.TryGetProperty("message", out var messageElement) ? messageElement.ToString() : T("未知错误", "unknown error");
+            throw new InvalidOperationException(T($"刷新Cookie失败: {message}", $"Couldn't refresh the Cookie: {message}"));
         }
 
         var responseCookies = ExtractSetCookies(response);
         var newRefreshToken = root.GetProperty("data").GetProperty("refresh_token").GetString();
         if (string.IsNullOrWhiteSpace(newRefreshToken))
         {
-            throw new InvalidOperationException("刷新接口未返回新的refresh_token");
+            throw new InvalidOperationException(T("刷新接口未返回新的refresh_token", "The refresh API returned no new refresh_token"));
         }
 
         var mergedCookies = ParseCookieHeader(cookieHeader);
@@ -266,7 +269,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
 
         if (!mergedCookies.TryGetValue("bili_jct", out var newBiliJct) || string.IsNullOrWhiteSpace(newBiliJct))
         {
-            throw new InvalidOperationException("刷新响应缺少bili_jct");
+            throw new InvalidOperationException(T("刷新响应缺少bili_jct", "The refresh response is missing bili_jct"));
         }
 
         return new RefreshCookieResult(SerializeCookieHeader(mergedCookies), newBiliJct);
@@ -288,8 +291,8 @@ JNrRuoEUXpabUzGB8QIDAQAB
         var root = doc.RootElement;
         if (root.TryGetProperty("code", out var codeElement) && codeElement.GetInt32() != 0)
         {
-            var message = root.TryGetProperty("message", out var messageElement) ? messageElement.ToString() : "未知错误";
-            throw new InvalidOperationException($"确认Cookie刷新失败: {message}");
+            var message = root.TryGetProperty("message", out var messageElement) ? messageElement.ToString() : T("未知错误", "unknown error");
+            throw new InvalidOperationException(T($"确认Cookie刷新失败: {message}", $"Couldn't confirm the Cookie refresh: {message}"));
         }
     }
 

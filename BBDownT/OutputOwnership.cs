@@ -4,6 +4,7 @@ using System.IO;
 using System.Text;
 using static BBDownT.Core.Entity.Entity;
 using static BBDownT.Core.Logger;
+using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
@@ -56,7 +57,7 @@ internal sealed class OutputOwnership(string indexPath)
                 var alternativeOwner = IsUsableArtifact(alternative) ? OwnerOf(alternative) : null;
                 if (alternativeOwner is null || alternativeOwner == Identity(page))
                 {
-                    Log($"{savePath}属于其他视频, 本视频将保存为: {alternative}");
+                    Log(T($"{savePath}属于其他视频, 本视频将保存为: {alternative}", $"{savePath} belongs to another video; saving this one as: {alternative}"));
                     return alternative;
                 }
             }
@@ -105,7 +106,7 @@ internal sealed class OutputOwnership(string indexPath)
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                LogDebug("记录输出文件失败: {0}", ex.Message);
+                LogDebug(T("记录输出文件失败: {0}", "Couldn't record output file: {0}"), ex.Message);
             }
         }
     }
@@ -127,7 +128,7 @@ internal sealed class OutputOwnership(string indexPath)
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                LogDebug("读取{0}失败: {1}", FileName, ex.Message);
+                LogDebug(T("读取{0}失败: {1}", "Couldn't read {0}: {1}"), FileName, ex.Message);
                 return loaded;
             }
         }

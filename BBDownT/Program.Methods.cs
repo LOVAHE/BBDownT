@@ -11,6 +11,7 @@ using static BBDownT.Core.Logger;
 using System.Linq;
 using System.Text.RegularExpressions;
 using BBDownT.Core;
+using static BBDownT.Core.UiText;
 using BBDownT.Core.Entity;
 using BBDownT.Core.Util;
 using static BBDownT.BBDownTDownloadUtil;
@@ -27,48 +28,48 @@ internal partial class Program
     {
         if (myOption.AddDfnSubfix)
         {
-            LogWarn("--add-dfn-subfix 已被弃用, 建议使用 --file-pattern/-F 或 --multi-file-pattern/-M 来自定义输出文件名格式");
+            LogWarn(T("--add-dfn-subfix 已被弃用, 建议使用 --file-pattern/-F 或 --multi-file-pattern/-M 来自定义输出文件名格式", "--add-dfn-subfix is deprecated; use --file-pattern/-F or --multi-file-pattern/-M to customize output file names"));
             if (string.IsNullOrEmpty(myOption.FilePattern) && string.IsNullOrEmpty(myOption.MultiFilePattern))
             {
                 SinglePageDefaultSavePath += "[<dfn>]";
                 MultiPageDefaultSavePath += "[<dfn>]";
-                LogWarn($"已切换至 -F \"{SinglePageDefaultSavePath}\" -M \"{MultiPageDefaultSavePath}\"");
+                LogWarn(T($"已切换至 -F \"{SinglePageDefaultSavePath}\" -M \"{MultiPageDefaultSavePath}\"", $"Switched to -F \"{SinglePageDefaultSavePath}\" -M \"{MultiPageDefaultSavePath}\""));
             }
         }
         if (myOption.Aria2cProxy != "")
         {
-            LogWarn("--aria2c-proxy 已被弃用, 请使用 --aria2c-args 来设置aria2c代理, 本次执行已添加该代理");
+            LogWarn(T("--aria2c-proxy 已被弃用, 请使用 --aria2c-args 来设置aria2c代理, 本次执行已添加该代理", "--aria2c-proxy is deprecated; set the aria2c proxy with --aria2c-args. The proxy was added for this run"));
             myOption.Aria2cArgs += $" --all-proxy=\"{myOption.Aria2cProxy}\"";
         }
         if (myOption.OnlyHevc)
         {
-            LogWarn("--only-hevc/-hevc 已被弃用, 请使用 --encoding-priority 来设置编码优先级, 本次执行已将hevc设置为最高优先级");
+            LogWarn(T("--only-hevc/-hevc 已被弃用, 请使用 --encoding-priority 来设置编码优先级, 本次执行已将hevc设置为最高优先级", "--only-hevc/-hevc is deprecated; use --encoding-priority to set codec priority. HEVC gets top priority for this run"));
             myOption.EncodingPriority = "hevc";
         }
         if (myOption.OnlyAvc)
         {
-            LogWarn("--only-avc/-avc 已被弃用, 请使用 --encoding-priority 来设置编码优先级, 本次执行已将avc设置为最高优先级");
+            LogWarn(T("--only-avc/-avc 已被弃用, 请使用 --encoding-priority 来设置编码优先级, 本次执行已将avc设置为最高优先级", "--only-avc/-avc is deprecated; use --encoding-priority to set codec priority. AVC gets top priority for this run"));
             myOption.EncodingPriority = "avc";
         }
         if (myOption.OnlyAv1)
         {
-            LogWarn("--only-av1/-av1 已被弃用, 请使用 --encoding-priority 来设置编码优先级, 本次执行已将av1设置为最高优先级");
+            LogWarn(T("--only-av1/-av1 已被弃用, 请使用 --encoding-priority 来设置编码优先级, 本次执行已将av1设置为最高优先级", "--only-av1/-av1 is deprecated; use --encoding-priority to set codec priority. AV1 gets top priority for this run"));
             myOption.EncodingPriority = "av1";
         }
         if (myOption.NoPaddingPageNum)
         {
-            LogWarn("--no-padding-page-num 已被弃用, 建议使用 --file-pattern/-F 或 --multi-file-pattern/-M 来自定义输出文件名格式");
+            LogWarn(T("--no-padding-page-num 已被弃用, 建议使用 --file-pattern/-F 或 --multi-file-pattern/-M 来自定义输出文件名格式", "--no-padding-page-num is deprecated; use --file-pattern/-F or --multi-file-pattern/-M to customize output file names"));
             if (string.IsNullOrEmpty(myOption.FilePattern) && string.IsNullOrEmpty(myOption.MultiFilePattern))
             {
                 MultiPageDefaultSavePath = MultiPageDefaultSavePath
                     .Replace("<pageNumberWithZero:2>", "<pageNumber>")
                     .Replace("<pageNumberWithZero>", "<pageNumber>");
-                LogWarn($"已切换至 -M \"{MultiPageDefaultSavePath}\"");
+                LogWarn(T($"已切换至 -M \"{MultiPageDefaultSavePath}\"", $"Switched to -M \"{MultiPageDefaultSavePath}\""));
             }
         }
         if (myOption.BandwithAscending)
         {
-            LogWarn("--bandwith-ascending 已被弃用, 建议使用 --video-ascending 与 --audio-ascending 来指定视频或音频是否升序, 本次执行已将视频与音频均设为升序");
+            LogWarn(T("--bandwith-ascending 已被弃用, 建议使用 --video-ascending 与 --audio-ascending 来指定视频或音频是否升序, 本次执行已将视频与音频均设为升序", "--bandwith-ascending is deprecated; use --video-ascending and --audio-ascending instead. Both are sorted ascending for this run"));
             myOption.VideoAscending = true;
             myOption.AudioAscending = true;
         }
@@ -114,7 +115,7 @@ internal partial class Program
         if (string.IsNullOrEmpty(value)) return null;
         var formats = SplitDanmakuFormats(value);
         return formats.Length > 0 && formats.All(BBDownTDanmakuFormatInfo.AllFormatNames.Contains)
-            ? null : $"弹幕格式无效，可选 {string.Join('/', BBDownTDanmakuFormatInfo.AllFormatNames)}，多个用逗号分隔。";
+            ? null : T($"弹幕格式无效，可选 {string.Join('/', BBDownTDanmakuFormatInfo.AllFormatNames)}，多个用逗号分隔。", $"Invalid danmaku format. Choose from {string.Join('/', BBDownTDanmakuFormatInfo.AllFormatNames)}, comma-separated.");
     }
 
     private static string[] SplitDanmakuFormats(string value)
@@ -125,12 +126,14 @@ internal partial class Program
     /// </summary>
     /// <param name="myOption"></param>
     /// <returns></returns>
-    internal static Dictionary<string, int> ParseDfnPriority(MyOption myOption)
+    internal static Dictionary<string, int> ParseDfnPriority(MyOption myOption) => ParseDfnPriority(myOption.DfnPriority);
+
+    internal static Dictionary<string, int> ParseDfnPriority(string? text)
     {
         var dfnPriority = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        if (myOption.DfnPriority != null)
+        if (text != null)
         {
-            var dfnPriorityTemp = myOption.DfnPriority.Replace("，", ",").Split(',').Select(s => s.ToUpper().Trim()).Where(s => !string.IsNullOrEmpty(s));
+            var dfnPriorityTemp = text.Replace("，", ",").Split(',').Select(s => QualityNames.Normalize(s.ToUpper().Trim())).Where(s => !string.IsNullOrEmpty(s));
             int index = 0;
             foreach (string dfn in dfnPriorityTemp)
             {
@@ -170,12 +173,12 @@ internal partial class Program
             if (myOption.UseMP4box)
             {
                 if (ResolveMp4box() is null)
-                    throw new Exception("找不到可执行的mp4box文件");
+                    throw new Exception(T("找不到可执行的mp4box文件", "MP4Box executable not found"));
             }
             else
             {
                 BBDownTMuxer.FFMPEG = ExistingFile(BBDownTMuxer.FFMPEG) ?? FindExecutable("ffmpeg")
-                    ?? throw new Exception("找不到可执行的ffmpeg文件");
+                    ?? throw new Exception(T("找不到可执行的ffmpeg文件", "ffmpeg executable not found"));
             }
         }
 
@@ -183,7 +186,7 @@ internal partial class Program
         if (myOption.UseAria2c)
         {
             BBDownTAria2c.ARIA2C = ExistingFile(BBDownTAria2c.ARIA2C) ?? FindExecutable("aria2c")
-                ?? throw new Exception("找不到可执行的aria2c文件");
+                ?? throw new Exception(T("找不到可执行的aria2c文件", "aria2c executable not found"));
         }
     }
 
@@ -214,16 +217,16 @@ internal partial class Program
             ?? ValidateExclusiveOptions(option)
             ?? AudioLanguageSelection.ValidateOptions(option)
             ?? (option.UseIntlApi && (option.DownloadDanmaku || option.DanmakuOnly)
-                ? "国际站弹幕暂不支持，请去掉 --download-danmaku 或 --danmaku-only" : null)
+                ? T("国际站弹幕暂不支持，请去掉 --download-danmaku 或 --danmaku-only", "Danmaku isn't supported for international videos yet; remove --download-danmaku or --danmaku-only") : null)
             ?? ValidateDanmakuFormats(option.DownloadDanmakuFormats)
             ?? ValidateSavePathTemplates(option);
 
     internal static string? ValidateExclusiveOptions(MyOption option)
     {
-        if (option.CoverOnly && option.SkipCover) return "--cover-only 与 --skip-cover 不能同时使用";
-        if (option.SubOnly && option.SkipSubtitle) return "--sub-only 与 --skip-subtitle 不能同时使用";
+        if (option.CoverOnly && option.SkipCover) return T("--cover-only 与 --skip-cover 不能同时使用", "--cover-only and --skip-cover can't be used together");
+        if (option.SubOnly && option.SkipSubtitle) return T("--sub-only 与 --skip-subtitle 不能同时使用", "--sub-only and --skip-subtitle can't be used together");
         if (new[] { option.SubOnly, option.DanmakuOnly, option.CoverOnly }.Count(selected => selected) > 1)
-            return "--sub-only、--danmaku-only、--cover-only 只能指定其中一个";
+            return T("--sub-only、--danmaku-only、--cover-only 只能指定其中一个", "Use only one of --sub-only, --danmaku-only and --cover-only");
         return null;
     }
 
@@ -241,7 +244,7 @@ internal partial class Program
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException
             || NetworkRetry.IsTransient(ex))
         {
-            LogWarn($"封面下载失败, 将不嵌入封面: {ErrorText.Describe(ex)}");
+            LogWarn(T($"封面下载失败, 将不嵌入封面: {ErrorText.Describe(ex)}", $"Cover download failed; continuing without it: {ErrorText.Describe(ex)}"));
         }
     }
 
@@ -284,7 +287,7 @@ internal partial class Program
             }
             //设置工作目录
             Environment.CurrentDirectory = dir;
-            LogDebug("切换工作目录至：{0}", dir);
+            LogDebug(T("切换工作目录至：{0}", "Working directory: {0}"), dir);
         }
     }
 
@@ -298,8 +301,8 @@ internal partial class Program
         string? webCookieFilePath = loaded.FilePath;
         if (webCookieFilePath is not null)
         {
-            Log(myOption.UseIntlApi ? "加载本地国际站 Cookie..." : "加载本地cookie...");
-            LogDebug("文件路径：{0}", webCookieFilePath);
+            Log(myOption.UseIntlApi ? T("加载本地国际站 Cookie...", "Loading saved international cookie...") : T("加载本地cookie...", "Loading saved cookie..."));
+            LogDebug(T("文件路径：{0}", "File path: {0}"), webCookieFilePath);
             Config.COOKIE = loaded.Cookie;
         }
         if (!myOption.UseIntlApi && myOption.UseTvApi) LoadTokenFile(APP_DIR, "BBDownTTV.data");
@@ -317,8 +320,8 @@ internal partial class Program
     {
         var path = Path.Combine(directory, fileName);
         if (!string.IsNullOrEmpty(Config.TOKEN) || !File.Exists(path)) return;
-        Log("加载本地token...");
-        LogDebug("文件路径：{0}", path);
+        Log(T("加载本地token...", "Loading saved token..."));
+        LogDebug(T("文件路径：{0}", "File path: {0}"), path);
         Config.TOKEN = File.ReadAllText(path).Replace("access_token=", "").Trim();
     }
 
@@ -328,7 +331,7 @@ internal partial class Program
         lock (fileLock)
         {
             string filePath = Path.Combine(APP_DIR, "BBDownT.archives");
-            LogDebug("文件路径：{0}", filePath);
+            LogDebug(T("文件路径：{0}", "File path: {0}"), filePath);
             File.AppendAllText(filePath, $"{archiveKey}|");
         }
     }
@@ -339,7 +342,7 @@ internal partial class Program
         {
             string filePath = Path.Combine(APP_DIR, "BBDownT.archives");
             if (!File.Exists(filePath)) return false;
-            LogDebug("文件路径：{0}", filePath);
+            LogDebug(T("文件路径：{0}", "File path: {0}"), filePath);
             var text = File.ReadAllText(filePath);
             return text.Split('|').Any(item => item == archiveKey);
         }
@@ -363,12 +366,12 @@ internal partial class Program
             if (!string.IsNullOrEmpty(vInfo.Index))
             {
                 selectedPages = [vInfo.Index];
-                Log("程序已自动选择你输入的集数, 如果要下载其他集数请自行指定分P(如可使用-p ALL代表全部)");
+                Log(T("程序已自动选择你输入的集数, 如果要下载其他集数请自行指定分P(如可使用-p ALL代表全部)", "Selected the episode from your input; use -p to pick other episodes (e.g. -p ALL for all)"));
             }
             else if (GetQueryString("p", myOption.Url.Split('#')[0]) is { Length: > 0 } urlPage)
             {
                 selectedPages = PageSelectionParser.Parse(urlPage, pagesInfo.Count);
-                Log("程序已自动选择你输入的集数, 如果要下载其他集数请自行指定分P(如可使用-p ALL代表全部)");
+                Log(T("程序已自动选择你输入的集数, 如果要下载其他集数请自行指定分P(如可使用-p ALL代表全部)", "Selected the episode from your input; use -p to pick other episodes (e.g. -p ALL for all)"));
             }
         }
         else
@@ -401,12 +404,12 @@ internal partial class Program
                 var pcdnReg = PcdnRegex();
                 if (selectedVideo != null && pcdnReg.IsMatch(selectedVideo.baseUrl))
                 {
-                    LogWarn($"检测到视频流为PCDN, 尝试强制替换为{BACKUP_HOST}……");
+                    LogWarn(T($"检测到视频流为PCDN, 尝试强制替换为{BACKUP_HOST}……", $"Video stream is on PCDN; switching to {BACKUP_HOST}..."));
                     selectedVideo.baseUrl = pcdnReg.Replace(selectedVideo.baseUrl, $"://{BACKUP_HOST}/");
                 }
                 if (selectedAudio != null && pcdnReg.IsMatch(selectedAudio.baseUrl))
                 {
-                    LogWarn($"检测到音频流为PCDN, 尝试强制替换为{BACKUP_HOST}……");
+                    LogWarn(T($"检测到音频流为PCDN, 尝试强制替换为{BACKUP_HOST}……", $"Audio stream is on PCDN; switching to {BACKUP_HOST}..."));
                     selectedAudio.baseUrl = pcdnReg.Replace(selectedAudio.baseUrl, $"://{BACKUP_HOST}/");
                 }
             }
@@ -414,12 +417,12 @@ internal partial class Program
             var akamReg = AkamRegex();
             if (selectedVideo != null && Config.AREA != "" && selectedVideo.baseUrl.Contains("akamaized.net"))
             {
-                LogWarn($"检测到视频流为外国源, 尝试强制替换为{BACKUP_HOST}……");
+                LogWarn(T($"检测到视频流为外国源, 尝试强制替换为{BACKUP_HOST}……", $"Video stream is on an overseas host; switching to {BACKUP_HOST}..."));
                 selectedVideo.baseUrl = akamReg.Replace(selectedVideo.baseUrl, $"://{BACKUP_HOST}/");
             }
             if (selectedAudio != null && Config.AREA != "" && selectedAudio.baseUrl.Contains("akamaized.net"))
             {
-                LogWarn($"检测到音频流为外国源, 尝试强制替换为{BACKUP_HOST}……");
+                LogWarn(T($"检测到音频流为外国源, 尝试强制替换为{BACKUP_HOST}……", $"Audio stream is on an overseas host; switching to {BACKUP_HOST}..."));
                 selectedAudio.baseUrl = akamReg.Replace(selectedAudio.baseUrl, $"://{BACKUP_HOST}/");
             }
         }
@@ -427,12 +430,12 @@ internal partial class Program
         {
             if (selectedVideo != null)
             {
-                LogWarn($"尝试将视频流强制替换为{myOption.UposHost}……");
+                LogWarn(T($"尝试将视频流强制替换为{myOption.UposHost}……", $"Switching video stream to {myOption.UposHost}..."));
                 selectedVideo.baseUrl = UposRegex().Replace(selectedVideo.baseUrl, $"://{myOption.UposHost}/");
             }
             if (selectedAudio != null)
             {
-                LogWarn($"尝试将音频流强制替换为{myOption.UposHost}……");
+                LogWarn(T($"尝试将音频流强制替换为{myOption.UposHost}……", $"Switching audio stream to {myOption.UposHost}..."));
                 selectedAudio.baseUrl = UposRegex().Replace(selectedAudio.baseUrl, $"://{myOption.UposHost}/");
             }
         }
@@ -447,14 +450,14 @@ internal partial class Program
     {
         if (parsedResult.BackgroundAudioTracks.Any() && parsedResult.RoleAudioList.Any())
         {
-            Log($"共计{parsedResult.BackgroundAudioTracks.Count}条背景音频流.");
+            Log(T($"共计{parsedResult.BackgroundAudioTracks.Count}条背景音频流.", $"Background audio streams: {parsedResult.BackgroundAudioTracks.Count}"));
             int index = 0;
             foreach (var a in parsedResult.BackgroundAudioTracks)
             {
                 int pDur = pageDur == 0 ? a.dur : pageDur;
                 LogColor($"{index++}. [{a.codecs}] [{a.bandwith} kbps] [~{FormatFileSize(pDur * a.bandwith * 1024 / 8)}]", false);
             }
-            Log($"共计{parsedResult.RoleAudioList.Count}条配音, 每条包含{parsedResult.RoleAudioList[0].audio.Count}条配音流.");
+            Log(T($"共计{parsedResult.RoleAudioList.Count}条配音, 每条包含{parsedResult.RoleAudioList[0].audio.Count}条配音流.", $"Dubbing tracks: {parsedResult.RoleAudioList.Count}, {parsedResult.RoleAudioList[0].audio.Count} streams each"));
             index = 0;
             foreach (var a in parsedResult.RoleAudioList[0].audio)
             {
@@ -465,19 +468,19 @@ internal partial class Program
         //展示所有的音视频流信息
         if (parsedResult.VideoTracks.Any())
         {
-            Log($"共计{parsedResult.VideoTracks.Count}条视频流.");
+            Log(T($"共计{parsedResult.VideoTracks.Count}条视频流.", $"Video streams: {parsedResult.VideoTracks.Count}"));
             int index = 0;
             foreach (var v in parsedResult.VideoTracks)
             {
                 int pDur = pageDur == 0 ? v.dur : pageDur;
                 var size = v.size > 0 ? v.size : pDur * v.bandwith * 1024 / 8;
-                LogColor($"{index++}. [{v.dfn}] [{v.res}] [{v.codecs}] [{v.fps}] [{v.bandwith} kbps] [~{FormatFileSize(size)}]".Replace("[] ", ""), false);
+                LogColor($"{index++}. [{QualityNames.Display(v.dfn)}] [{v.res}] [{v.codecs}] [{v.fps}] [{v.bandwith} kbps] [~{FormatFileSize(size)}]".Replace("[] ", ""), false);
                 if (onlyShowInfo) Console.WriteLine(v.baseUrl);
             }
         }
         if (parsedResult.AudioTracks.Any())
         {
-            Log($"共计{parsedResult.AudioTracks.Count}条音频流.");
+            Log(T($"共计{parsedResult.AudioTracks.Count}条音频流.", $"Audio streams: {parsedResult.AudioTracks.Count}"));
             int index = 0;
             foreach (var a in parsedResult.AudioTracks)
             {
@@ -494,12 +497,12 @@ internal partial class Program
         {
             int pDur = pageDur == 0 ? selectedVideo.dur : pageDur;
             var size = selectedVideo.size > 0 ? selectedVideo.size : pDur * selectedVideo.bandwith * 1024 / 8;
-            LogColor($"[视频] [{selectedVideo.dfn}] [{selectedVideo.res}] [{selectedVideo.codecs}] [{selectedVideo.fps}] [{selectedVideo.bandwith} kbps] [~{FormatFileSize(size)}]".Replace("[] ", ""), false);
+            LogColor(T("[视频]", "[Video]") + $" [{QualityNames.Display(selectedVideo.dfn)}] [{selectedVideo.res}] [{selectedVideo.codecs}] [{selectedVideo.fps}] [{selectedVideo.bandwith} kbps] [~{FormatFileSize(size)}]".Replace("[] ", ""), false);
         }
         if (selectedAudio != null)
         {
             int pDur = pageDur == 0 ? selectedAudio.dur : pageDur;
-            LogColor($"[音频] [{selectedAudio.codecs}] [{selectedAudio.bandwith} kbps] [~{FormatFileSize(pDur * selectedAudio.bandwith * 1024 / 8)}]", false);
+            LogColor(T("[音频]", "[Audio]") + $" [{selectedAudio.codecs}] [{selectedAudio.bandwith} kbps] [~{FormatFileSize(pDur * selectedAudio.bandwith * 1024 / 8)}]", false);
         }
     }
 
@@ -513,14 +516,14 @@ internal partial class Program
     {
         if (parsedResult.VideoTracks.Any())
         {
-            Log("请选择一条视频流(输入序号): ", false);
+            Log(T("请选择一条视频流(输入序号): ", "Choose a video stream (enter its number): "), false);
             Console.ForegroundColor = ConsoleColor.Cyan;
             vIndex = ParseSelectionIndex(Console.ReadLine(), parsedResult.VideoTracks.Count);
             Console.ResetColor();
         }
         if (parsedResult.AudioTracks.Any())
         {
-            Log("请选择一条音频流(输入序号): ", false);
+            Log(T("请选择一条音频流(输入序号): ", "Choose an audio stream (enter its number): "), false);
             Console.ForegroundColor = ConsoleColor.Cyan;
             aIndex = ParseSelectionIndex(Console.ReadLine(), parsedResult.AudioTracks.Count);
             Console.ResetColor();
@@ -623,7 +626,7 @@ internal partial class Program
             var downloadedClips = await MultiThreadDownloadFileAsync(url, destPath, downloadConfig);
             if (downloadedClips.Length > 0)
             {
-                Log($"合并{(video ? "视频" : "音频")}分片...");
+                Log(T($"合并{(video ? "视频" : "音频")}分片...", $"Merging {(video ? "video" : "audio")} segments..."));
                 await MergeTrackClipsAsync(downloadedClips, destPath, downloadConfig);
             }
         }
@@ -631,7 +634,7 @@ internal partial class Program
         {
             if (downloadConfig.MultiThread && url.Contains("-cmcc-"))
             {
-                LogWarn("检测到cmcc域名cdn, 已经禁用多线程");
+                LogWarn(T("检测到cmcc域名cdn, 已经禁用多线程", "CMCC CDN detected; multi-threading disabled"));
                 downloadConfig.ForceHttp = false;
             }
             await DownloadFileAsync(url, destPath, downloadConfig);
