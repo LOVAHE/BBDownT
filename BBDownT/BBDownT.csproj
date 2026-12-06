@@ -17,6 +17,8 @@
     <ToolCommandName>BBDownT</ToolCommandName>
     <PackageOutputPath>./nupkg</PackageOutputPath>
     <Nullable>enable</Nullable>
+    <ApplicationIcon>..\assets\logo.ico</ApplicationIcon>
+    <PackageIcon>logo.png</PackageIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -31,6 +33,7 @@
 
   <ItemGroup>
     <None Include="..\README.md" Pack="true" PackagePath="\" />
+    <None Include="..\assets\logo.png" Pack="true" PackagePath="\" />
   </ItemGroup>
 
   <ItemGroup>
