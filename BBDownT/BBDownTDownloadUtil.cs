@@ -21,6 +21,7 @@ namespace BBDownT;
 internal static class BBDownTDownloadUtil
 {
     internal const long DefaultClipSize = 20L * 1024 * 1024;
+    internal const int DefaultConnections = 16;
     private const string ClipIndexFormat = "00000";
 
     public sealed record DownloadConfig
@@ -499,8 +500,11 @@ internal static class BBDownTDownloadUtil
         tracker.ReportRestored();
         using var batch = CancellationTokenSource.CreateLinkedTokenSource(config.CancellationToken);
         IOException? firstFailure = null;
-        var parallelOptions = new ParallelOptions { CancellationToken = batch.Token };
-        if (config.MaxParallelDownloads is { } maximum) parallelOptions.MaxDegreeOfParallelism = maximum;
+        var parallelOptions = new ParallelOptions
+        {
+            CancellationToken = batch.Token,
+            MaxDegreeOfParallelism = config.MaxParallelDownloads ?? DefaultConnections
+        };
         try
         {
             await Parallel.ForEachAsync(allClips, parallelOptions, async (clip, token) =>

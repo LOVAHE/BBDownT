@@ -584,7 +584,7 @@ internal partial class Program
 
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(downloadConfig.CancellationToken);
         using var progress = new CombinedDownloadProgress(downloadConfig.RelatedTask);
-        using var limiter = new SemaphoreSlim(Math.Max(8, Environment.ProcessorCount));
+        using var limiter = new SemaphoreSlim(DefaultConnections);
         var shared = downloadConfig with
         {
             CancellationToken = cancellation.Token,
