@@ -929,6 +929,11 @@ partial class Program
                 parsedResult.VideoTracks = SortTracks(parsedResult.VideoTracks, dfnPriority, encodingPriority, myOption.VideoAscending, myOption.EncodingPriorityFirst);
                 parsedResult.AudioTracks = PreferAudio(SortTracks(parsedResult.AudioTracks, encodingPriority, myOption.AudioAscending),
                     myOption.PreferredAudioCodec, myOption.PreferredAudioBandwidth);
+                if (myOption.PageTracks?.GetValueOrDefault(p.index) is { } pageChoice)
+                {
+                    parsedResult.VideoTracks = PreferVideo(parsedResult.VideoTracks, pageChoice.Dfn, pageChoice.Codecs);
+                    parsedResult.AudioTracks = PreferAudio(parsedResult.AudioTracks, pageChoice.AudioCodec, pageChoice.AudioBandwidth);
+                }
                 parsedResult.BackgroundAudioTracks = SortTracks(parsedResult.BackgroundAudioTracks, encodingPriority, myOption.AudioAscending);
                 foreach (var role in parsedResult.RoleAudioList)
                 {

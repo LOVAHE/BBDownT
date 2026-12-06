@@ -1,6 +1,9 @@
-﻿using System.Text.Json.Serialization;
+﻿using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace BBDownT;
+
+internal sealed record PageTrackChoice(string? Dfn, string? Codecs, string? AudioCodec, long AudioBandwidth);
 
 internal class MyOption
 {
@@ -83,6 +86,7 @@ internal class MyOption
     [JsonIgnore] public string? SponsorCategories { get; set; }
     internal string? PreferredAudioCodec { get; set; }
     internal long PreferredAudioBandwidth { get; set; }
+    internal Dictionary<int, PageTrackChoice>? PageTracks { get; set; }
 
     internal MyOption ForBatchVideo(string url, string workDir)
     {
@@ -92,6 +96,7 @@ internal class MyOption
         copy.Url = url;
         copy.DownloadAll = false;
         copy.WorkDir = workDir;
+        copy.PageTracks = null;
         // SetUpWork has already normalized these legacy switches on the parent.
         // Replaying them would append filename suffixes or proxy arguments again.
         copy.AddDfnSubfix = false;

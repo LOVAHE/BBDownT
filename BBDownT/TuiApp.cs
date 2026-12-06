@@ -14,7 +14,7 @@ using static BBDownT.Core.UiText;
 
 namespace BBDownT;
 
-internal static class TuiApp
+internal static partial class TuiApp
 {
     private const string Accent = "#fb7299";
     private const string Dim = "#8a8a8a";
@@ -111,17 +111,19 @@ internal static class TuiApp
         var isList = info.IsBangumi || pages.Select(p => p.aid).Distinct().Count() > 1;
         var unit = info.IsBangumi ? T("集", "episodes") : isList ? T("个视频", "videos") : "P";
         var chosenPages = pages;
+        var pageChoices = new Dictionary<int, TrackChoice>();
         if (pages.Count > 1)
         {
-            var picked = PickItems(info.Title, pages, isList, unit);
+            var picked = await PickItems(info.Title, pages, isList, unit, new ListContext(option, prepared.Aid, info), pageChoices);
             if (picked is null) return;
             chosenPages = picked;
             option.SelectPage = string.Join(',', picked.Select(p => p.index));
             option.SelectPageSpecified = true;
+            foreach (var index in pageChoices.Keys.Where(i => picked.All(p => p.index != i)).ToList()) pageChoices.Remove(index);
         }
 
-        var first = chosenPages[0];
-        ParsedResult tracks;
+        var basis = chosenPages.FirstOrDefault(p => !pageChoices.ContainsKey(p.index));
+        ParsedResult? tracks = null;
         var sponsorAction = string.IsNullOrWhiteSpace(option.SponsorAction)
             ? SponsorAction.Ask
             : SponsorSegments.ParseAction(option.SponsorAction) ?? SponsorAction.None;
@@ -129,10 +131,12 @@ internal static class TuiApp
             ? Task.FromResult(new Dictionary<int, List<SkipSegment>>())
             : FindSegmentsAsync(option, chosenPages, pages.Count == 1);
         Dictionary<int, List<SkipSegment>> segments;
+        var single = chosenPages.Count == 1;
         try
         {
-            tracks = await Spin(T("读取画质", "Loading qualities"), () => Quietly(() => Parser.ExtractTracksAsync(prepared.Aid, first.aid, first.cid,
-                first.epid, option.UseTvApi, option.UseIntlApi, option.UseAppApi, "", "", null, info.IntlSeasonId)));
+            if (basis is not null)
+                tracks = await Spin(T("读取画质", "Loading qualities"), () => Quietly(() => Parser.ExtractTracksAsync(prepared.Aid, basis.aid, basis.cid,
+                    basis.epid, option.UseTvApi, option.UseIntlApi, option.UseAppApi, "", "", null, info.IntlSeasonId)));
             segments = await segmentLookup;
         }
         catch (Exception e)
@@ -140,61 +144,57 @@ internal static class TuiApp
             Fail(info.Title, ErrorText.Describe(e));
             return;
         }
+        var sponsorAsk = segments.Count > 0 && sponsorAction == SponsorAction.Ask;
 
         var summary = "";
-        var duration = first.dur;
-        var year = first.pubTime > 0 ? DateTimeOffset.FromUnixTimeSeconds(first.pubTime).ToLocalTime().Year.ToString() : null;
-        var minutes = duration > 0 ? T($"{Math.Max(1, (int)Math.Round(duration / 60.0))} 分钟", $"{Math.Max(1, (int)Math.Round(duration / 60.0))} min") : null;
-        var meta = string.Join(" · ", new[] { first.ownerName, year, minutes }.Where(s => !string.IsNullOrEmpty(s)));
-        var encoding = Priorities(option.EncodingPriority).ToDictionary(pair => pair.Key, pair => (byte)pair.Value);
-        var audios = option.VideoOnly ? [] : tracks.AudioTracks.GroupBy(a => (a.shortCodecs, a.bandwith))
-            .Select(g => g.First()).OrderByDescending(a => a.bandwith).ToList();
         long videoRate = 0;
-        if (tracks.VideoTracks.Count > 0 && !option.AudioOnly)
-        {
-            var videos = Program.SortTracks(tracks.VideoTracks, [], [], false, false)
-                .GroupBy(v => (v.dfn, v.codecs)).Select(g => g.First()).ToList();
-            var rows = videos.Select(v => new[]
-            {
-                QualityNames.Display(v.dfn), v.codecs, $"{v.bandwith} kbps",
-                Size(v.size > 0 ? v.size : (duration > 0 ? duration : v.dur) * v.bandwith * 1024 / 8)
-            }).ToList();
-            var preferred = Program.SortTracks(videos, Program.ParseDfnPriority(option.DfnPriority), encoding, false, option.EncodingPriorityFirst).First();
-            var index = Select(info.Title, meta, rows, videos.IndexOf(preferred), audios.Count > 1 || (segments.Count > 0 && sponsorAction == SponsorAction.Ask)
-                ? T("回车下一步", "Enter next") : T("回车下载", "Enter download"));
-            if (index < 0) return;
-            option.DfnPriority = videos[index].dfn;
-            option.EncodingPriority = videos[index].codecs;
-            summary = $"{QualityNames.Display(videos[index].dfn)} {videos[index].codecs}";
-            videoRate = videos[index].bandwith;
-        }
-
         long audioRate = 0;
-        if (audios.Count > 0)
+        if (basis is not null && tracks is not null)
         {
-            var best = Program.SortTracks(audios, encoding, option.AudioAscending).First();
-            var chosen = best;
-            if (audios.Count > 1)
+            Action? showInfo = null;
+            if (single)
             {
-                var rows = audios.Select(a => new[]
-                {
-                    AudioName(a), $"{a.bandwith} kbps",
-                    Size((duration > 0 ? duration : a.dur) * a.bandwith * 1024 / 8)
-                }).ToList();
-                var index = Select(info.Title, T("选择音轨", "Choose an audio track"), rows, audios.IndexOf(best),
-                    segments.Count > 0 && sponsorAction == SponsorAction.Ask ? T("回车下一步", "Enter next") : T("回车下载", "Enter download"));
-                if (index < 0) return;
-                chosen = audios[index];
+                var context = new ListContext(option, prepared.Aid, info);
+                var known = segments.GetValueOrDefault(basis.index) ?? [];
+                showInfo = InfoAction(context, basis, isList, pages.Count > 1, tracks, known);
             }
-            option.PreferredAudioCodec = chosen.shortCodecs;
-            option.PreferredAudioBandwidth = chosen.bandwith;
-            audioRate = chosen.bandwith;
-            var audioText = $"{AudioName(chosen)} {chosen.bandwith}k";
-            summary = summary.Length > 0 ? $"{summary} · {audioText}" : audioText;
+            var duration = basis.dur;
+            var year = basis.pubTime > 0 ? DateTimeOffset.FromUnixTimeSeconds(basis.pubTime).ToLocalTime().Year.ToString() : null;
+            var minutes = duration > 0 ? T($"{Math.Max(1, (int)Math.Round(duration / 60.0))} 分钟", $"{Math.Max(1, (int)Math.Round(duration / 60.0))} min") : null;
+            var meta = string.Join(" · ", new[] { basis.ownerName, year, minutes }.Where(s => !string.IsNullOrEmpty(s)));
+            if (pageChoices.Count > 0)
+            {
+                var rest = chosenPages.Count - pageChoices.Count;
+                meta += " · " + (isList ? T($"用于其余 {rest} {unit}", $"for the other {rest} {unit}") : T($"用于其余 {rest} P", $"for the other {rest} P"));
+            }
+            var choice = ChooseTracks(option, info.Title, meta, tracks, duration,
+                sponsorAsk ? T("回车下一步", "Enter next") : T("回车下载", "Enter download"), sponsorAsk, showInfo);
+            if (choice is null) return;
+            if (choice.Dfn is not null)
+            {
+                option.DfnPriority = choice.Dfn;
+                option.EncodingPriority = choice.Codecs;
+            }
+            if (choice.AudioCodec is not null)
+            {
+                option.PreferredAudioCodec = choice.AudioCodec;
+                option.PreferredAudioBandwidth = choice.AudioBandwidth;
+            }
+            summary = choice.Summary;
+            videoRate = choice.VideoRate;
+            audioRate = choice.AudioRate;
         }
-        var estimate = chosenPages.Sum(p => (double)p.dur * (videoRate + audioRate) * 1024 / 8);
+        if (pageChoices.Count > 0)
+        {
+            option.PageTracks = pageChoices.ToDictionary(pair => pair.Key, pair => pair.Value.ToPageTrack());
+            var count = isList ? $"{pageChoices.Count} {unit}" : $"{pageChoices.Count} P";
+            var note = T($"{count} 单独设置", $"{count} set individually");
+            summary = summary.Length > 0 ? $"{summary} · {note}" : note;
+        }
+        var estimate = chosenPages.Sum(p => (double)p.dur
+            * (pageChoices.TryGetValue(p.index, out var own) ? own.VideoRate + own.AudioRate : videoRate + audioRate) * 1024 / 8);
 
-        if (segments.Count > 0 && sponsorAction == SponsorAction.Ask)
+        if (sponsorAsk)
         {
             var found = segments.Values.SelectMany(list => list).ToList();
             var scope = chosenPages.Count > 1
@@ -517,12 +517,12 @@ internal static class TuiApp
     private static string FitTail(string text, int columns)
     {
         if (Width(text) <= columns) return text;
-        var runes = text.EnumerateRunes().ToList();
+        var elements = Elements(text).ToList();
         var used = 1;
-        var start = runes.Count;
-        while (start > 0 && used + Logger.ProgressLine.GetDisplayWidth(runes[start - 1]) <= columns)
-            used += Logger.ProgressLine.GetDisplayWidth(runes[--start]);
-        return "…" + string.Concat(runes.Skip(start).Select(r => r.ToString()));
+        var start = elements.Count;
+        while (start > 0 && used + Cells(elements[start - 1]) <= columns)
+            used += Cells(elements[--start]);
+        return "…" + string.Concat(elements.Skip(start));
     }
 
     private static (string Name, string Description)[] Commands =>
@@ -710,7 +710,7 @@ internal static class TuiApp
     }
 
     private static int Select(string title, string meta, IReadOnlyList<string[]> rows, int recommended, string enter,
-        string? tagLabel = null)
+        string? tagLabel = null, Action? info = null)
     {
         tagLabel ??= T("推荐", "Recommended");
         var widths = Enumerable.Range(0, rows[0].Length).Select(c => rows.Max(r => Width(r[c]))).ToArray();
@@ -723,7 +723,7 @@ internal static class TuiApp
             while (true)
             {
                 var lines = new List<string> { $"  [bold]{Esc(Fit(title, WindowWidth() - 4))}[/]" };
-                if (meta.Length > 0) lines.Add($"  [{Dim}]{Esc(meta)}[/]");
+                if (meta.Length > 0) lines.Add($"  [{Dim}]{Esc(Fit(meta, WindowWidth() - 4))}[/]");
                 lines.Add("");
                 for (var i = 0; i < rows.Count; i++)
                 {
@@ -732,7 +732,9 @@ internal static class TuiApp
                     lines.Add(i == cursor ? $"  [{Accent}]❯[/]  [bold]{cells}[/]{tag}" : $"     [{Dim}]{cells}[/]{tag}");
                 }
                 lines.Add("");
-                lines.AddRange(Hints(T($"↑↓ 选择  {enter}  Esc 取消", $"↑↓ select  {enter}  Esc cancel")));
+                lines.AddRange(Hints(info is null
+                    ? T($"↑↓ 选择  {enter}  Esc 取消", $"↑↓ select  {enter}  Esc cancel")
+                    : T($"↑↓ 选择  {enter}  I 详细信息  Esc 取消", $"↑↓ select  {enter}  I details  Esc cancel")));
                 drawn = Redraw(drawn, lines);
                 var key = Console.ReadKey(true);
                 switch (key.Key)
@@ -747,6 +749,11 @@ internal static class TuiApp
                         return cursor;
                     case ConsoleKey.Escape or ConsoleKey.Q:
                         return -1;
+                    case ConsoleKey.I when info is not null:
+                        Redraw(drawn, []);
+                        drawn = 0;
+                        info();
+                        break;
                 }
             }
         }
@@ -1077,8 +1084,12 @@ internal static class TuiApp
         }
     }
 
-    private static List<Page>? PickItems(string title, List<Page> pages, bool isList, string unit)
+    private static async Task<List<Page>?> PickItems(string title, List<Page> pages, bool isList, string unit,
+        ListContext context, Dictionary<int, TrackChoice> choices)
     {
+        var cache = new Dictionary<int, ParsedResult>();
+        var infoActions = new Dictionary<int, Action>();
+        string? notice = null;
         var order = isList && pages.Any(p => p.pubTime > 0)
             ? pages.OrderByDescending(p => p.pubTime).ToList()
             : pages.ToList();
@@ -1095,7 +1106,20 @@ internal static class TuiApp
         {
             while (true)
             {
-                var window = Math.Clamp(WindowHeight() - 10, 5, 15);
+                var footer = new List<string>();
+                if (search is not null)
+                    footer.Add($"  [{Accent}]{T("搜索", "Search")}[/] {Esc(FitTail(search, Math.Max(6, WindowWidth() - 30)))}[{Accent}]▏[/]  [{Dim}]{T("回车或 Esc 结束", "Enter or Esc to finish")}[/]");
+                else if (jump.Length > 0)
+                    footer.Add($"  [{Accent}]{T($"跳转到 {jump}", $"Go to {jump}")}[/]  [{Dim}]{T("Esc 取消", "Esc cancel")}[/]");
+                else
+                {
+                    if (notice is not null) footer.Add($"  [red]{Esc(Fit(notice, WindowWidth() - 4))}[/]");
+                    var clear = choices.ContainsKey(order[cursor].index) ? T("  退格 清除单独设置", "  Backspace clear") : "";
+                    footer.AddRange(Hints(T($"空格 勾选  A 全选/全不选  E 单独设置画质{clear}  I 详细信息  数字 跳转  S 搜索  回车 下一步  Esc 取消",
+                        $"Space toggle  A all/none  E set quality{clear}  I details  0-9 jump  S search  Enter next  Esc cancel")));
+                }
+                notice = null;
+                var window = Math.Clamp(WindowHeight() - 6 - footer.Count, 3, 15);
                 if (cursor < top) top = cursor;
                 if (cursor >= top + window) top = cursor - window + 1;
                 var chosen = order.Where(p => picked.Contains(p.index)).ToList();
@@ -1109,7 +1133,8 @@ internal static class TuiApp
                         + (minutes > 0 ? $" [{Dim}]· {T($"约 {minutes} 分钟", $"about {minutes} min")}[/]" : ""),
                     ""
                 };
-                var budget = Math.Min(TitleBudget(labelWidth + 18 + (isList ? 12 : 0)), order.Max(p => Width(p.title)));
+                var choiceWidth = choices.Count == 0 ? 0 : choices.Values.Max(c => Width(c.Short)) + 2;
+                var budget = Math.Min(TitleBudget(labelWidth + 18 + (isList ? 12 : 0) + choiceWidth), order.Max(p => Width(p.title)));
                 for (var i = top; i < Math.Min(order.Count, top + window); i++)
                 {
                     var page = order[i];
@@ -1119,10 +1144,11 @@ internal static class TuiApp
                     var name = Esc(Pad(Fit(page.title, budget), budget));
                     var extra = Esc(FormatDuration(page.dur).PadLeft(7))
                         + (isList && page.pubTime > 0 ? "  " + DateTimeOffset.FromUnixTimeSeconds(page.pubTime).ToLocalTime().ToString("yyyy-MM-dd") : "");
+                    var own = choices.TryGetValue(page.index, out var choice) ? $"  [{Accent}]{Esc(choice.Short)}[/]" : "";
                     lines.Add(i == cursor
-                        ? $"  [{Accent}]❯[/] {mark}  [bold]{label}  {name}[/]  [{Dim}]{extra}[/]"
-                        : on ? $"    {mark}  {label}  {name}  [{Dim}]{extra}[/]"
-                        : $"    {mark}  [{Dim}]{label}  {name}  {extra}[/]");
+                        ? $"  [{Accent}]❯[/] {mark}  [bold]{label}  {name}[/]  [{Dim}]{extra}[/]{own}"
+                        : on ? $"    {mark}  {label}  {name}  [{Dim}]{extra}[/]{own}"
+                        : $"    {mark}  [{Dim}]{label}  {name}  {extra}[/]{own}");
                 }
                 if (order.Count > window)
                 {
@@ -1131,12 +1157,7 @@ internal static class TuiApp
                     lines.Add($"       [{Dim}]{top + 1}–{end} / {order.Count}{(more > 0 ? T($"  ↓ 还有 {more} 个", $"  ↓ {more} more") : "")}[/]");
                 }
                 lines.Add("");
-                if (search is not null)
-                    lines.Add($"  [{Accent}]{T("搜索", "Search")}[/] {Esc(FitTail(search, Math.Max(6, WindowWidth() - 30)))}[{Accent}]▏[/]  [{Dim}]{T("回车或 Esc 结束", "Enter or Esc to finish")}[/]");
-                else if (jump.Length > 0)
-                    lines.Add($"  [{Accent}]{T($"跳转到 {jump}", $"Go to {jump}")}[/]  [{Dim}]{T("Esc 取消", "Esc cancel")}[/]");
-                else
-                    lines.AddRange(Hints(T("空格 勾选  A 全选/全不选  数字 跳转  S 搜索  回车 下一步  Esc 取消", "Space toggle  A all/none  0-9 jump  S search  Enter next  Esc cancel")));
+                lines.AddRange(footer);
                 drawn = Redraw(drawn, lines);
 
                 var key = Console.ReadKey(true);
@@ -1190,6 +1211,43 @@ internal static class TuiApp
                     case ConsoleKey.S:
                         search = "";
                         break;
+                    case ConsoleKey.Backspace or ConsoleKey.Delete:
+                        choices.Remove(order[cursor].index);
+                        break;
+                    case ConsoleKey.E or ConsoleKey.I:
+                        var current = order[cursor];
+                        Redraw(drawn, []);
+                        drawn = 0;
+                        if (!cache.TryGetValue(current.index, out var pageTracks))
+                        {
+                            try
+                            {
+                                pageTracks = await LoadTracksAsync(context, current);
+                                cache[current.index] = pageTracks;
+                            }
+                            catch (Exception e)
+                            {
+                                notice = ErrorText.Describe(e);
+                                Show(false);
+                                break;
+                            }
+                        }
+                        Show(false);
+                        if (!infoActions.TryGetValue(current.index, out var showPage))
+                            infoActions[current.index] = showPage = InfoAction(context, current, isList, true, pageTracks, null);
+                        if (key.Key == ConsoleKey.I)
+                        {
+                            showPage();
+                            break;
+                        }
+                        var pageMeta = string.Join(" · ", new[] { ItemLabel(current, isList), FormatDuration(current.dur) }.Where(x => x.Length > 0));
+                        var chosenTracks = ChooseTracks(context.Option, title, pageMeta, pageTracks, current.dur, T("回车确定", "Enter confirm"),
+                            false, showPage, choices.GetValueOrDefault(current.index));
+                        Show(false);
+                        if (chosenTracks is null) break;
+                        choices[current.index] = chosenTracks;
+                        picked.Add(current.index);
+                        break;
                     case ConsoleKey.Enter when picked.Count > 0:
                         return pages.Where(p => picked.Contains(p.index)).ToList();
                     case ConsoleKey.Escape:
@@ -1229,11 +1287,11 @@ internal static class TuiApp
         if (Width(text) <= columns) return text;
         var result = new StringBuilder();
         var used = 0;
-        foreach (var rune in text.EnumerateRunes())
+        foreach (var element in Elements(text))
         {
-            var w = Logger.ProgressLine.GetDisplayWidth(rune);
+            var w = Cells(element);
             if (used + w > columns - 1) break;
-            result.Append(rune.ToString());
+            result.Append(element);
             used += w;
         }
         return result.Append('…').ToString();
@@ -1379,7 +1437,20 @@ internal static class TuiApp
             : full;
     }
 
-    private static int Width(string text) => Logger.ProgressLine.GetDisplayWidth(text.AsSpan());
+    private static int Width(string text) => Elements(text).Sum(Cells);
+
+    private static IEnumerable<string> Elements(string text)
+    {
+        var enumerator = System.Globalization.StringInfo.GetTextElementEnumerator(text);
+        while (enumerator.MoveNext()) yield return (string)enumerator.Current;
+    }
+
+    internal static int Cells(string element)
+    {
+        if (element.Length == 0) return 0;
+        if (element.Contains('\uFE0F')) return 2;
+        return Math.Max(new Spectre.Console.Rendering.Segment(element).CellCount(), Logger.ProgressLine.GetDisplayWidth(element.AsSpan()));
+    }
 
     private static string Pad(string text, int width) => text + new string(' ', Math.Max(0, width - Width(text)));
 }

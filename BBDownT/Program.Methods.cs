@@ -566,6 +566,14 @@ internal partial class Program
             System.Text.Encoding.UTF8.GetBytes(identity))).ToLowerInvariant();
     }
 
+    internal static List<Video> PreferVideo(List<Video> tracks, string? dfn, string? codecs)
+    {
+        if (string.IsNullOrEmpty(dfn)) return tracks;
+        var match = tracks.FirstOrDefault(track => track.dfn == dfn && (string.IsNullOrEmpty(codecs) || track.codecs == codecs))
+            ?? tracks.FirstOrDefault(track => track.dfn == dfn);
+        return match is null ? tracks : [match, .. tracks.Where(track => !ReferenceEquals(track, match))];
+    }
+
     internal static List<Audio> PreferAudio(List<Audio> tracks, string? codec, long bandwidth)
     {
         if (string.IsNullOrEmpty(codec)) return tracks;
