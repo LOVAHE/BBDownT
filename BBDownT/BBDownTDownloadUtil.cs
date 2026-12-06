@@ -563,7 +563,8 @@ internal static class BBDownTDownloadUtil
             OutputPathPolicy.ResolveArtifact(file, config.RestrictedOutputRoot);
             var state = await DownloadResumeState.LoadAsync(OutputPathPolicy.ResolveArtifact(
                 file + ".resume", config.RestrictedOutputRoot));
-            if (state is null || !state.Complete || !await state.MatchesFileAsync(file))
+            if (state is null || !state.Complete || state.LocalSha256.Length != 64
+                || !File.Exists(file) || new FileInfo(file).Length != state.LocalLength)
                 throw new InvalidDataException(T("分片缺少完整且有效的续传记录", "A chunk has no complete, valid resume record"));
             states.Add(state);
         }
@@ -579,20 +580,45 @@ internal static class BBDownTDownloadUtil
             next += state.LocalLength;
         }
         if (next != first.TotalLength) throw new InvalidDataException(T("完整分片未覆盖整个轨道", "The completed chunks don't cover the whole track"));
-        BBDownTUtil.CombineMultipleFilesIntoSingleFile(files, destination);
-        await using (var stream = File.OpenRead(destination))
+        var merged = CombineVerifiedClips(files, states, destination);
+        await (first with
         {
-            var completed = first with
-            {
-                FromPosition = 0, ToPosition = null, Complete = true, LocalLength = stream.Length,
-                LocalSha256 = Convert.ToHexString(await SHA256.HashDataAsync(stream))
-            };
-            await completed.SaveAsync(destination + ".resume", config.RestrictedOutputRoot);
-        }
+            FromPosition = 0, ToPosition = null, Complete = true, LocalLength = next, LocalSha256 = merged
+        }).SaveAsync(destination + ".resume", config.RestrictedOutputRoot);
         foreach (var file in files)
         {
             MediaOutput.DeleteInput(file, destination);
         }
+    }
+
+    private static string CombineVerifiedClips(string[] files, List<DownloadResumeState> states, string destination)
+    {
+        using var whole = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using var part = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var buffer = new byte[1024 * 1024];
+        if (!MediaOutput.Write(destination, staged =>
+        {
+            using var output = new FileStream(staged, FileMode.Create, FileAccess.Write, FileShare.None, 0);
+            for (var i = 0; i < files.Length; i++)
+            {
+                using var input = new FileStream(files[i], FileMode.Open, FileAccess.Read, FileShare.Read, 0,
+                    FileOptions.SequentialScan);
+                long length = 0;
+                int read;
+                while ((read = input.Read(buffer)) > 0)
+                {
+                    part.AppendData(buffer, 0, read);
+                    whole.AppendData(buffer, 0, read);
+                    output.Write(buffer, 0, read);
+                    length += read;
+                }
+                if (length != states[i].LocalLength
+                    || !Convert.ToHexString(part.GetHashAndReset()).Equals(states[i].LocalSha256, StringComparison.Ordinal))
+                    throw new InvalidDataException(T("分片缺少完整且有效的续传记录", "A chunk has no complete, valid resume record"));
+            }
+            return 0;
+        })) throw new IOException(T("合并分片未生成有效文件", "Merging segments didn't produce a valid file"));
+        return Convert.ToHexString(whole.GetHashAndReset());
     }
 
     private static async Task<bool> IsCompletedTrackAsync(string url, string path, DownloadConfig config,
