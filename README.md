@@ -2,6 +2,8 @@
 
 <p align="center"><img src="assets/logo.svg" width="96" alt="BBDownT"></p>
 
+简体中文 | [English](README.en.md)
+
 # BBDownT
 一个在终端里使用的哔哩哔哩下载器，有交互界面，也可以用命令行。Bilibili Downloader.
 
