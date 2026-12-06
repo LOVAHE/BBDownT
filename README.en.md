@@ -31,6 +31,7 @@ BBDownT continues [BBDown](https://github.com/nilaoda/BBDown). From here on, the
 - [x] Custom file names
 - [x] Automatic cookie refresh
 - [x] SponsorBlock: skip or cut sponsor segments
+- [x] English and Chinese interface
 
 # TODO
 - [ ] More customization options
@@ -101,6 +102,22 @@ Type `/` to open the command menu, and `Tab` or `→` to complete a command. Pre
 | `/quit` | Quit |
 
 Changes made in Settings are saved to the config file (by default `BBDownT.config` next to the program), which the command line reads too.
+
+</details>
+
+<details>
+<summary>Interface language</summary>
+
+---
+
+BBDownT follows your system language: Chinese on Chinese systems, English everywhere else. To choose explicitly, use `--ui-lang`:
+```
+BBDownT --ui-lang en "https://www.bilibili.com/video/BV1qt4y1X7TW"
+```
+
+`auto` follows the system, `zh` is Chinese and `en` is English. You can also put it in the config file, or change it under Interface in the interactive `/settings`.
+
+The API server (`serve`) uses Chinese by default so that the messages it returns to API clients stay the same. It switches to English only when you pass `--ui-lang en`.
 
 </details>
 
@@ -428,7 +445,7 @@ Options:
   -intl, --use-intl-api                                        Use the international (Bstation) API for Southeast Asian videos
   --use-mp4box                                                 Mux with MP4Box
   -e, --encoding-priority <encoding-priority>                  Video and audio codec priority, comma-separated, e.g. "hevc,av1,avc,flac,eac3,m4a"; with -q, whichever option comes first takes precedence
-  -q, --dfn-priority <dfn-priority>                            Quality priority, comma-separated, e.g. "8K 超高清, 1080P 高码率, HDR 真彩, 杜比视界"; with -e, whichever option comes first takes precedence
+  -q, --dfn-priority <dfn-priority>                            Quality priority, comma-separated, e.g. "8K, 1080P+, HDR, Dolby Vision" (Chinese names also work); with -e, whichever option comes first takes precedence
   -info, --only-show-info                                      Show stream and subtitle info without downloading; with --sub-only, list subtitles only
   --show-all                                                   Show all part titles
   -aria2, --use-aria2c                                         Download with aria2c (bring your own binary)
@@ -506,6 +523,7 @@ Options:
   --area <area>                                                (hk|tw|th) BiliPlus area, required with BiliPlus
   --config-file <config-file>                                  Read this BBDownT config file (default: BBDownT.config)
   --debug                                                      Print debug logs
+  --ui-lang <ui-lang>                                          Interface language: auto (follow system), zh, en
   --update                                                     Update the standalone executable to the latest version (betas can update to later betas of the same version); use on its own
   --migrate                                                    Migrate the legacy BBDown config, login files and download archive in the program folder
   --api-token <api-token>                                      Server API token; generated automatically when listening on a non-local address without one

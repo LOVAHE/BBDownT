@@ -31,6 +31,7 @@
 - [x] 自定义存储文件名
 - [x] 自动刷新cookie
 - [x] 空降助手：跳过或剪掉恰饭等片段
+- [x] 中文和英文界面
 
 # TODO
 - [ ] 支持更多自定义选项
@@ -101,6 +102,22 @@ dotnet tool update --global BBDownT
 | `/quit` | 退出 |
 
 在设置中修改的选项会保存到配置文件（默认为程序同目录下的 `BBDownT.config`），命令行模式同样会读取。
+
+</details>
+
+<details>
+<summary>界面语言</summary>
+
+---
+
+BBDownT 默认跟随系统语言：中文系统显示中文，其他系统显示英文。需要指定时使用 `--ui-lang`：
+```
+BBDownT --ui-lang zh "https://www.bilibili.com/video/BV1qt4y1X7TW"
+```
+
+`auto` 跟随系统，`zh` 为中文，`en` 为英文。也可以写入配置文件，或在交互界面的 `/settings` 里「界面」一栏修改。
+
+API 服务器（`serve`）默认使用中文，接口返回的提示文字保持不变；只有明确指定 `--ui-lang en` 时才使用英文。
 
 </details>
 
@@ -506,6 +523,7 @@ Options:
   --area <area>                                                (hk|tw|th) 使用BiliPlus时必选, 指定BiliPlus area
   --config-file <config-file>                                  读取指定的BBDownT本地配置文件(默认为: BBDownT.config)
   --debug                                                      输出调试日志
+  --ui-lang <ui-lang>                                          界面语言：auto 跟随系统，zh 中文，en 英文
   --update                                                     将独立可执行程序更新到最新版本（测试版可更新到同版本号的后续测试版）；需单独使用
   --migrate                                                    手动迁移程序目录中的旧版BBDown配置、登录文件和下载记录
   --api-token <api-token>                                      服务器API鉴权Token，监听非本机地址且未配置时会自动生成
