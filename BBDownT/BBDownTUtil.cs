@@ -313,8 +313,14 @@ static partial class BBDownTUtil
         string api = $"https://{Core.Config.EPHOST}/pgc/view/web/season?season_id={ssId}";
         string json = await GetWebSourceAsync(api);
         using var jDoc = JsonDocument.Parse(json);
-        string epId = FirstEpisodeId(BilibiliApi.ReadPayload(jDoc.RootElement, T("获取番剧信息", "Fetching bangumi info"), "result"), T("番剧", "bangumi"));
-        return epId;
+        try
+        {
+            return FirstEpisodeId(BilibiliApi.ReadPayload(jDoc.RootElement, T("获取番剧信息", "Fetching bangumi info"), "result"), T("番剧", "bangumi"));
+        }
+        catch (BilibiliApiException e) when (e.Code == NotFoundCode)
+        {
+            throw await DescribeMissingBangumiAsync(e, $"https://www.bilibili.com/bangumi/play/ss{ssId}", null, GetWebSourceAsync);
+        }
     }
 
     private static async Task<string> GetEpIdByMDAsync(string mdId)
@@ -322,10 +328,39 @@ static partial class BBDownTUtil
         string api = $"https://api.bilibili.com/pgc/review/user?media_id={mdId}";
         string json = await GetWebSourceAsync(api);
         using var jDoc = JsonDocument.Parse(json);
-        string epId = BilibiliApi.ReadPayload(jDoc.RootElement, T("获取番剧信息", "Fetching bangumi info"), "result")
-            .GetProperty("media").GetProperty("new_ep").GetProperty("id").ToString();
-        return epId;
+        try
+        {
+            return BilibiliApi.ReadPayload(jDoc.RootElement, T("获取番剧信息", "Fetching bangumi info"), "result")
+                .GetProperty("media").GetProperty("new_ep").GetProperty("id").ToString();
+        }
+        catch (BilibiliApiException e) when (e.Code == NotFoundCode)
+        {
+            throw await DescribeMissingBangumiAsync(e, null, null, GetWebSourceAsync);
+        }
     }
+
+    internal const int NotFoundCode = -404;
+
+    internal static async Task<BilibiliApiException> DescribeMissingBangumiAsync(BilibiliApiException error, string? playPage,
+        string? epId, Func<string, Task<string>> fetch)
+    {
+        bool? locked = null;
+        if (playPage is not null)
+        {
+            try { locked = IsRegionLocked(await fetch(playPage)); }
+            catch (Exception e) when (e is System.Net.Http.HttpRequestException or IOException or TaskCanceledException) { }
+        }
+        var message = locked == true
+            ? T("当前网络所在地区无法观看", "Not available in your current region")
+            : locked == false
+                ? T("找不到这部番剧：可能不存在、尚未上线或已下架", "Title not found: it may not exist, not be out yet, or have been removed")
+                : T("找不到这部番剧：可能不存在、尚未上线、已下架，或有地区限制", "Title not found: it may not exist, not be out yet, have been removed, or be region-locked");
+        if (locked != true && epId is not null)
+            message += T($"。如果这是课程，请使用课程链接或 cheese/ep{epId}", $". If this is a course, use the course link or cheese/ep{epId}");
+        return new BilibiliApiException(T($"{message}（错误码 {error.Code}）", $"{message} (code {error.Code})"), error.Code);
+    }
+
+    internal static bool IsRegionLocked(string html) => AreaLimitRegex().IsMatch(html);
 
     private static string FirstEpisodeId(JsonElement season, string kind)
         => season.TryGetProperty("episodes", out var episodes) && episodes.ValueKind == JsonValueKind.Array
@@ -578,6 +613,9 @@ static partial class BBDownTUtil
             return false;
         }
     }
+
+    [GeneratedRegex("\"name\"\\s*:\\s*\"AreaLimitPanel\"\\s*,\\s*\"config\"\\s*:\\s*\\{[^}]*\"is_block\"\\s*:\\s*true")]
+    private static partial Regex AreaLimitRegex();
 
     [GeneratedRegex("av(\\d+)")]
     private static partial Regex AvRegex();

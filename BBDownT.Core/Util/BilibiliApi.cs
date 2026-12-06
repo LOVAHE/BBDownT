@@ -34,6 +34,7 @@ internal static class BilibiliApi
         var reason = root.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String
             && !string.IsNullOrWhiteSpace(message.GetString()) && message.GetString()!.Trim() != code.ToString()
             ? message.GetString()!.Trim() : T("接口拒绝了请求", "request rejected");
+        if (code == 62012) reason = T("稿件仅 UP 主自己可见，需要登录 UP 主本人的账号", "only the uploader can see this video; sign in with the uploader's account");
         return new BilibiliApiException(T($"{operation}失败：{reason}（错误码 {code}）", $"{operation} failed: {reason} (code {code})"), code.Value);
     }
 

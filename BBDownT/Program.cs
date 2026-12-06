@@ -536,7 +536,6 @@ partial class Program
         IFetcher fetcher = FetcherFactory.CreateFetcher(aidOri, myOption.UseIntlApi);
         VInfo? vInfo = null;
 
-        // 只输入 EP/SS 时优先按番剧查找，如果找不到则尝试按课程查找
         try
         {
             vInfo = fetcher is BBDownT.Core.Fetcher.SpaceVideoFetcher
@@ -545,24 +544,11 @@ partial class Program
                 : await fetcher.FetchAsync(aidOri);
         }
         catch (BilibiliApiException e) when (!myOption.UseIntlApi && aidOri.StartsWith("ep:", StringComparison.Ordinal)
-            && !BilibiliApi.IsRateLimited(e.Code))
+            && e.Code == BBDownTUtil.NotFoundCode)
         {
-            LogWarn(T($"未找到此 EP 对应的番剧（{ErrorText.Describe(e)}），正在尝试按课程查找。", $"No bangumi found for this EP ({ErrorText.Describe(e)}); trying it as a course."));
-
-            aidOri = "cheese:" + aidOri["ep:".Length..];
-            Log(T("新的 aid: ", "New aid: ") + aidOri);
-
-            Log(T("获取视频信息...", "Fetching video info..."));
-            fetcher = FetcherFactory.CreateFetcher(aidOri, myOption.UseIntlApi);
-            try
-            {
-                vInfo = await fetcher.FetchAsync(aidOri);
-            }
-            catch (BilibiliApiException course) when (!BilibiliApi.IsRateLimited(course.Code))
-            {
-                LogWarn(T($"按课程查找也失败了（{ErrorText.Describe(course)}）。", $"Course lookup failed too ({ErrorText.Describe(course)})."));
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(e);
-            }
+            var epId = aidOri["ep:".Length..];
+            throw await BBDownTUtil.DescribeMissingBangumiAsync(e, $"https://www.bilibili.com/bangumi/play/ep{epId}", epId,
+                HTTPUtil.GetWebSourceAsync);
         }
 
         string title = vInfo.Title;
