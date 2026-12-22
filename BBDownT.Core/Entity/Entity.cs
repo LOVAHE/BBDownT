@@ -91,6 +91,7 @@ public static class Entity
         public long bandwith;
         public int dur;
         public double size;
+        public bool unwatermarked;
 
         public override bool Equals(object? obj)
         {

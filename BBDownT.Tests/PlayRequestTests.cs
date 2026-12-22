@@ -60,15 +60,17 @@ public class PlayRequestTests : IDisposable
         Assert.DoesNotContain("is_proj", request.Query);
     }
 
-    [Fact]
-    public async Task VideoTv_RequestsProjectionStreams()
+    [Theory]
+    [InlineData(false, "&fourk=1&mid=0&")]
+    [InlineData(true, "&fourk=1&is_proj=1&mid=0&")]
+    public async Task VideoTv_RequestsProjectionStreamsOnlyWhenAsked(bool projection, string expected)
     {
         Uri? request = null;
         await Parser.GetPlayJsonAsync("", "BV", "1", "2", "", true, false, false,
-            fetchWeb: url => { request = new Uri(url); return Task.FromResult("{}"); });
+            fetchWeb: url => { request = new Uri(url); return Task.FromResult("{}"); }, tvProjection: projection);
 
         Assert.Equal("/x/tv/playurl", request!.AbsolutePath);
-        Assert.Contains("&fourk=1&is_proj=1&mid=0&", request.Query);
+        Assert.Contains(expected, request.Query);
         Assert.Contains("sign=", request.Query);
     }
 }

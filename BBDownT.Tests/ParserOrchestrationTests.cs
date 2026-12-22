@@ -1,5 +1,7 @@
 using BBDownT.Core;
+using BBDownT.Core.Entity;
 using BBDownT.Core.Util;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace BBDownT.Tests;
@@ -174,6 +176,70 @@ public class ParserOrchestrationTests
         Assert.Equal("HDR Vivid", video.dfn);
         Assert.Equal("https://cdn.test/hdr-vivid.m4s", video.baseUrl);
         Assert.Single(result.AudioTracks);
+    }
+
+    [Fact]
+    public async Task TvVideo_KeepsUnwatermarkedFullHdWithoutProjection()
+    {
+        var tv = TvFixture([112, 80, 64], [false, false, false], (80, 1352, "tv-1080"), (64, 860, "tv-720"));
+
+        var result = await ExtractTvAsync("BV", tv, _ => throw new InvalidOperationException("Projection should not run"));
+
+        Assert.Equal(new[] { "tv-1080", "tv-720" }, result.VideoTracks.Select(video => video.baseUrl));
+        Assert.All(result.VideoTracks, video => Assert.True(video.unwatermarked));
+    }
+
+    [Fact]
+    public async Task TvVideo_ProjectionOnlyAddsQualitiesAboveTheUnwatermarkedOnes()
+    {
+        var requestedQns = new List<string>();
+        var tv = TvFixture([32], [false], (32, 472, "tv-480"));
+        var projection = TvFixture([80, 64, 32, 16], null,
+            (80, 1929, "proj-1080"), (64, 907, "proj-720"), (32, 503, "proj-480"), (16, 325, "proj-360"));
+
+        var result = await ExtractTvAsync("BV", tv, qn =>
+        {
+            requestedQns.Add(qn);
+            return Task.FromResult(projection);
+        });
+
+        Assert.Equal(new[] { Config.qualitys.Keys.First() }, requestedQns);
+        Assert.Equal(new[] { "tv-480", "proj-1080", "proj-720" }, result.VideoTracks.Select(video => video.baseUrl));
+        Assert.Equal(new[] { "tv-480" }, result.VideoTracks.Where(video => video.unwatermarked).Select(video => video.baseUrl));
+        Assert.Equal("tv-480-audio", Assert.Single(result.AudioTracks).baseUrl);
+    }
+
+    [Fact]
+    public async Task TvVideo_WatermarkedStreamsAreCompletedByProjectionWithoutDuplicates()
+    {
+        var tv = TvFixture([80, 64], [true, true], (64, 991, "shared-720"));
+        var projection = TvFixture([80, 64], null, (80, 2121, "proj-1080"), (64, 991, "shared-720"));
+
+        var result = await ExtractTvAsync("BV", tv, _ => Task.FromResult(projection));
+
+        Assert.Equal(new[] { "shared-720", "proj-1080" }, result.VideoTracks.Select(video => video.baseUrl));
+        Assert.DoesNotContain(result.VideoTracks, video => video.unwatermarked);
+    }
+
+    [Fact]
+    public async Task TvVideo_RefusedProjectionKeepsTvStreams()
+    {
+        var tv = TvFixture([32], [false], (32, 472, "tv-480"));
+
+        var result = await ExtractTvAsync("BV", tv, _ => Task.FromResult("{\"code\":-404,\"message\":\"啥都木有\"}"));
+
+        Assert.Equal("tv-480", Assert.Single(result.VideoTracks).baseUrl);
+    }
+
+    [Theory]
+    [InlineData("ep:1")]
+    [InlineData("cheese:1")]
+    public async Task TvSeason_NeverRequestsProjection(string aidOri)
+    {
+        var result = await ExtractTvAsync(aidOri, TvFixture([32], null, (32, 472, "tv-480")),
+            _ => throw new InvalidOperationException("Projection should not run"));
+
+        Assert.Equal("tv-480", Assert.Single(result.VideoTracks).baseUrl);
     }
 
     [Fact]
@@ -369,6 +435,37 @@ public class ParserOrchestrationTests
         Assert.Equal(-352, error.Code);
         Assert.True(new PageDownloadRetry().TryGetDelay(error, out _));
     }
+
+    private static Task<ParsedResult> ExtractTvAsync(string aidOri, string tvResponse, Func<string, Task<string>> fetchProjection)
+        => Parser.ExtractTracksWithFetcherAsync(aidOri, "2", "3", true, false, false, "0",
+            _ => Task.FromResult(tvResponse),
+            (_, _) => throw new InvalidOperationException("Intl fetch should not run"),
+            fetchTvProjection: fetchProjection);
+
+    private static string TvFixture(int[] qualities, bool[]? watermarks, params (int Quality, int Kbps, string Url)[] videos)
+        => JsonSerializer.Serialize(new
+        {
+            data = new
+            {
+                accept_quality = qualities,
+                accept_watermark = watermarks,
+                dash = new
+                {
+                    duration = 3,
+                    video = videos.Select(video => new
+                    {
+                        id = video.Quality,
+                        base_url = video.Url,
+                        bandwidth = video.Kbps * 1000,
+                        codecid = 7
+                    }),
+                    audio = new[]
+                    {
+                        new { id = 30280, base_url = videos[0].Url + "-audio", bandwidth = 192000, codecs = "mp4a.40.2" }
+                    }
+                }
+            }
+        });
 
     private static string DurlFixture(string url, int quality) => $$$"""
         {"data":{"quality":{{{quality}}},"video_codecid":7,"accept_quality":[80,64,32],

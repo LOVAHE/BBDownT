@@ -158,13 +158,28 @@ internal static class PlayResponseMapper
         return duration;
     }
 
+    internal static HashSet<int> GetUnwatermarkedQualities(JsonElement root)
+    {
+        if (!root.TryGetProperty("accept_quality", out var qualities) || qualities.ValueKind != JsonValueKind.Array
+            || !root.TryGetProperty("accept_watermark", out var watermarks) || watermarks.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+        return qualities.EnumerateArray()
+            .Zip(watermarks.EnumerateArray())
+            .Where(pair => pair.Second.ValueKind == JsonValueKind.False)
+            .Select(pair => pair.First.GetInt32())
+            .ToHashSet();
+    }
+
     internal static void MapDashVideos(
         JsonElement root,
         ParsedResult parsedResult,
         int duration,
         bool tvApi,
         bool appApi,
-        Func<string, bool> isExcludedUrl)
+        Func<string, bool> isExcludedUrl,
+        int aboveQuality = 0)
     {
         if (!TryGetDash(root, out var dash)
             || !dash.TryGetProperty("video", out var video)
@@ -176,6 +191,7 @@ internal static class PlayResponseMapper
         foreach (var node in video.EnumerateArray())
         {
             var videoId = node.GetProperty("id").ToString();
+            if (Convert.ToInt32(videoId) <= aboveQuality) continue;
             var mappedVideo = new Video
             {
                 dur = duration,

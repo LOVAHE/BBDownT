@@ -16,6 +16,7 @@ public static partial class Parser
 {
     private const int RiskControlMaxAttempts = 3;
     private const int RiskControlRetryDelayMilliseconds = 1000;
+    private const int FullHdQuality = 80;
 
     public static string WbiSign(string api)
     {
@@ -55,7 +56,7 @@ public static partial class Parser
         return documentRoot;
     }
 
-    internal static async Task<string> GetPlayJsonAsync(string encoding, string aidOri, string aid, string cid, string epId, bool tvApi, bool intl, bool appApi, string qn = "0", string? audioLanguage = null, Func<string, Task<string>>? fetchWeb = null, string? intlSeasonId = null)
+    internal static async Task<string> GetPlayJsonAsync(string encoding, string aidOri, string aid, string cid, string epId, bool tvApi, bool intl, bool appApi, string qn = "0", string? audioLanguage = null, Func<string, Task<string>>? fetchWeb = null, string? intlSeasonId = null, bool tvProjection = false)
     {
         ValidateAudioLanguageMode(audioLanguage, tvApi, intl, appApi);
         LogDebug("aid={0},cid={1},epId={2},tvApi={3},IntlApi={4},appApi={5},qn={6}", aid, cid, epId, tvApi, intl, appApi, qn);
@@ -82,7 +83,7 @@ public static partial class Parser
             apiBuilder.Append($"appkey={AppKeys.TvAndroid.Key}&build=106500&cid={cid}&device=android");
             if (bangumi) apiBuilder.Append($"&ep_id={epId}&expire=0");
             apiBuilder.Append("&fnval=4048&fnver=0&fourk=1");
-            if (!bangumi) apiBuilder.Append("&is_proj=1");
+            if (tvProjection) apiBuilder.Append("&is_proj=1");
             apiBuilder.Append("&mid=0&mobi_app=android_tv_yst");
             apiBuilder.Append($"&object_id={aid}&platform=android&playurl_type=1&qn={qn}&ts={AppKeys.UnixSeconds()}");
             api = $"{prefix}{apiBuilder}&sign={AppKeys.TvAndroid.Sign(apiBuilder.ToString())}";
@@ -168,6 +169,20 @@ public static partial class Parser
 
     public static Task<ParsedResult> ExtractTracksAsync(string aidOri, string aid, string cid, string epId, bool tvApi, bool intlApi, bool appApi, string encoding, string qn, string? audioLanguage, string? intlSeasonId)
     {
+        Task<string> FetchAsync(string requestedQn, bool tvProjection) => GetPlayJsonAsync(
+            encoding,
+            aidOri,
+            aid,
+            cid,
+            epId,
+            tvApi,
+            intlApi,
+            appApi,
+            requestedQn,
+            audioLanguage,
+            intlSeasonId: intlSeasonId,
+            tvProjection: tvProjection);
+
         return ExtractTracksWithFetcherAsync(
             aidOri,
             aid,
@@ -176,20 +191,10 @@ public static partial class Parser
             intlApi,
             appApi,
             qn,
-            requestedQn => GetPlayJsonAsync(
-                encoding,
-                aidOri,
-                aid,
-                cid,
-                epId,
-                tvApi,
-                intlApi,
-                appApi,
-                requestedQn,
-                audioLanguage,
-                intlSeasonId: intlSeasonId),
+            requestedQn => FetchAsync(requestedQn, tvProjection: false),
             (requestedQn, code) => GetIntlPlayJsonAsync(intlSeasonId, aid, cid, epId, appApi, requestedQn, code),
-            audioLanguage);
+            audioLanguage,
+            fetchTvProjection: requestedQn => FetchAsync(requestedQn, tvProjection: true));
     }
 
     private static void ValidateAudioLanguageMode(string? language, bool tvApi, bool intlApi, bool appApi)
@@ -210,7 +215,8 @@ public static partial class Parser
         Func<string, string, Task<string>> fetchIntlVariant,
         string? requestedAudioLanguage = null,
         Func<int, Task>? riskControlDelay = null,
-        Func<bool>? rotateUserAgent = null)
+        Func<bool>? rotateUserAgent = null,
+        Func<string, Task<string>>? fetchTvProjection = null)
     {
         ParsedResult parsedResult = new();
         riskControlDelay ??= Task.Delay;
@@ -282,6 +288,7 @@ public static partial class Parser
         AudioLanguageMapper.Map(root, parsedResult, requestedAudioLanguage);
 
         bool bangumi = aidOri.StartsWith("ep:");
+        bool tvVideo = tvApi && !intlApi && !appApi && !bangumi && !aidOri.StartsWith("cheese:");
 
         if (HasDash(root)) //dash
         {
@@ -320,6 +327,34 @@ public static partial class Parser
                     {
                         audioData = refetchData;
                         audioRoot = root;
+                    }
+                }
+            }
+
+            if (tvVideo)
+            {
+                var cleanQualities = PlayResponseMapper.GetUnwatermarkedQualities(root);
+                foreach (var video in parsedResult.VideoTracks)
+                    video.unwatermarked = cleanQualities.Contains(Convert.ToInt32(video.id));
+
+                var cleanQuality = cleanQualities.DefaultIfEmpty().Max();
+                if (fetchTvProjection is not null && cleanQuality < FullHdQuality)
+                {
+                    var projectionJson = await FetchPlayResponseWithRiskControlRetryAsync(
+                        () => fetchTvProjection(GetMaxQn()), riskControlDelay, rotateUserAgent);
+                    var projectionData = ParseJsonRoot(projectionJson);
+                    var projectionRoot = SelectResponseRoot(projectionData);
+                    if (HasDash(projectionRoot))
+                    {
+                        parsedResult.IsPreviewOnly |= IsPreviewOnlyResponse(projectionData);
+                        PlayResponseMapper.MapDashVideos(
+                            projectionRoot,
+                            parsedResult,
+                            pDur,
+                            tvApi,
+                            appApi,
+                            url => BaseUrlRegex().IsMatch(url),
+                            cleanQuality);
                     }
                 }
             }

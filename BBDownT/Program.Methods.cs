@@ -472,9 +472,7 @@ internal partial class Program
             int index = 0;
             foreach (var v in parsedResult.VideoTracks)
             {
-                int pDur = pageDur == 0 ? v.dur : pageDur;
-                var size = v.size > 0 ? v.size : pDur * v.bandwith * 1024 / 8;
-                LogColor($"{index++}. [{QualityNames.Display(v.dfn)}] [{v.res}] [{v.codecs}] [{v.fps}] [{v.bandwith} kbps] [~{FormatFileSize(size)}]".Replace("[] ", ""), false);
+                LogColor($"{index++}. {DescribeVideo(v, pageDur)}", false);
                 if (onlyShowInfo) Console.WriteLine(v.baseUrl);
             }
         }
@@ -491,13 +489,19 @@ internal partial class Program
         }
     }
 
+    internal static string DescribeVideo(Video video, int pageDur)
+    {
+        int pDur = pageDur == 0 ? video.dur : pageDur;
+        var size = video.size > 0 ? video.size : pDur * video.bandwith * 1024 / 8;
+        return $"[{QualityNames.Display(video.dfn)}] [{video.res}] [{video.codecs}] [{video.fps}] [{video.bandwith} kbps] [~{FormatFileSize(size)}]".Replace("[] ", "")
+            + (video.unwatermarked ? $" [{T("无水印", "No watermark")}]" : "");
+    }
+
     private static void PrintSelectedTrackInfo(Video? selectedVideo, Audio? selectedAudio, int pageDur)
     {
         if (selectedVideo != null)
         {
-            int pDur = pageDur == 0 ? selectedVideo.dur : pageDur;
-            var size = selectedVideo.size > 0 ? selectedVideo.size : pDur * selectedVideo.bandwith * 1024 / 8;
-            LogColor(T("[视频]", "[Video]") + $" [{QualityNames.Display(selectedVideo.dfn)}] [{selectedVideo.res}] [{selectedVideo.codecs}] [{selectedVideo.fps}] [{selectedVideo.bandwith} kbps] [~{FormatFileSize(size)}]".Replace("[] ", ""), false);
+            LogColor($"{T("[视频]", "[Video]")} {DescribeVideo(selectedVideo, pageDur)}", false);
         }
         if (selectedAudio != null)
         {
