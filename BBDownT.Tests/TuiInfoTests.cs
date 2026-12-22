@@ -46,6 +46,12 @@ public class TuiInfoTests
     }
 
     [Fact]
+    public void WrapBreaksEnglishAtSpaces()
+    {
+        Assert.Equal(["Title not", "found: it may", "not exist"], TuiApp.Wrap("Title not found: it may not exist", 14));
+    }
+
+    [Fact]
     public void EmojiAndTabsCountTheirRealWidthWhenWrapping()
     {
         var lines = TuiApp.Wrap("abc\tdef " + string.Concat(Enumerable.Repeat("🎉", 30)) + " ❤️❤️❤️", 20);
@@ -98,6 +104,29 @@ public class TuiInfoTests
             Assert.DoesNotContain("cdn.test", text);
             var withUrls = string.Join("", TuiApp.InfoLines(Sample("short"), false, true, 100).Select(Plain));
             Assert.Contains("https://cdn.test/" + new string('v', 300), withUrls.Replace("\n", ""));
+        }
+        finally
+        {
+            UiText.English = previous;
+        }
+    }
+
+    [Theory]
+    [InlineData(false, "无水印")]
+    [InlineData(true, "no watermark")]
+    public void OnlyConfirmedStreamsAreLabelledUnwatermarked(bool english, string label)
+    {
+        var previous = UiText.English;
+        try
+        {
+            UiText.English = english;
+            var data = Sample("short");
+            Assert.DoesNotContain(TuiApp.InfoLines(data, false, false, 100), line => line.Contains(label));
+            Assert.DoesNotContain(label, Program.DescribeVideo(data.Tracks.VideoTracks[0], 754), StringComparison.OrdinalIgnoreCase);
+
+            data.Tracks.VideoTracks[0].unwatermarked = true;
+            Assert.Contains(TuiApp.InfoLines(data, false, false, 100), line => line.Contains($"1080P 高清 · {label}") || line.Contains($"1080P · {label}"));
+            Assert.EndsWith($"[{label}]", Program.DescribeVideo(data.Tracks.VideoTracks[0], 754), StringComparison.OrdinalIgnoreCase);
         }
         finally
         {

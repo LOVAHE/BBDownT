@@ -153,13 +153,37 @@ public static class Logger
         return value;
     }
 
-    public static void Log(object text, bool enter = true) => Write(text, null, enter: enter);
+    public static bool MuteInfo { get; set; }
 
-    public static void LogError(object text) => Write(text, ConsoleColor.Red);
+    public static void Log(object text, bool enter = true)
+    {
+        if (!MuteInfo) Write(text, null, enter: enter);
+    }
+
+    public sealed class Problems
+    {
+        public string? Error { get; internal set; }
+        public string? Warning { get; internal set; }
+        public string? Last => Error ?? Warning;
+    }
+
+    private static readonly AsyncLocal<Problems?> CurrentProblems = new();
+
+    public static Problems CaptureProblems() => CurrentProblems.Value = new Problems();
+
+    public static void LogError(object text)
+    {
+        if (CurrentProblems.Value is { } problems) problems.Error = RedactSensitiveText(text);
+        Write(text, ConsoleColor.Red);
+    }
 
     public static void LogColor(object text, bool time = true) => Write(text, ConsoleColor.Cyan, time);
 
-    public static void LogWarn(object text, bool time = true) => Write(text, ConsoleColor.DarkYellow, time);
+    public static void LogWarn(object text, bool time = true)
+    {
+        if (CurrentProblems.Value is { } problems) problems.Warning = RedactSensitiveText(text);
+        Write(text, ConsoleColor.DarkYellow, time);
+    }
 
     public static void LogDebug(string toFormat, params object[] args)
     {

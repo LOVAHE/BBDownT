@@ -1,6 +1,7 @@
 ﻿using QRCoder;
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using static BBDownT.BBDownTUtil;
 using static BBDownT.Core.Logger;
@@ -131,7 +132,14 @@ internal static class BBDownTLoginUtil
         return new LoginStatusResult(responseBody, setCookieHeaders);
     }
 
-    public static async Task<int> LoginWEB()
+    internal static volatile bool QrCodeShown;
+
+    internal static void DeleteQrCodeIfShown()
+    {
+        if (QrCodeShown) DeleteQrCode();
+    }
+
+    public static async Task<int> LoginWEB(CancellationToken cancellationToken = default)
     {
         var qrCodeWritten = false;
         try
@@ -145,12 +153,13 @@ internal static class BBDownTLoginUtil
             Log(T("生成二维码...", "Generating the QR code..."));
             await ShowQrCodeAsync(url);
             qrCodeWritten = true;
+            QrCodeShown = true;
             LoginStatusResult loginStatus = default;
             var status = await WaitForQrLoginAsync(async () =>
             {
                 loginStatus = await GetLoginStatusAsync(qrcodeKey);
                 return ReadWebQrStatus(loginStatus.ResponseBody);
-            }, Task.Delay, TimeSpan.FromSeconds(1), () => Log(T("扫码成功, 请确认...", "Scanned. Confirm the login on your phone...")));
+            }, delay => Task.Delay(delay, cancellationToken), TimeSpan.FromSeconds(1), () => Log(T("扫码成功, 请确认...", "Scanned. Confirm the login on your phone...")));
             if (status == QrLoginStatus.Expired) { LogColor(T("二维码已过期, 请重新执行登录指令.", "The QR code has expired. Run the login command again.")); return 1; }
             using var loginDoc = JsonDocument.Parse(loginStatus.ResponseBody);
             var loginData = BilibiliApi.ReadPayload(loginDoc.RootElement, T("完成登录", "Completing login"));
@@ -164,11 +173,12 @@ internal static class BBDownTLoginUtil
             Log(T("登录成功", "Logged in"));
             return 0;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { Log(T("已取消登录", "Sign-in canceled")); return 1; }
         catch (Exception e) { LogError(ErrorText.Describe(e)); return 1; }
-        finally { if (qrCodeWritten) DeleteQrCode(); }
+        finally { if (qrCodeWritten) { DeleteQrCode(); QrCodeShown = false; } }
     }
 
-    public static async Task<int> LoginTV()
+    public static async Task<int> LoginTV(CancellationToken cancellationToken = default)
     {
         var qrCodeWritten = false;
         try
@@ -186,6 +196,7 @@ internal static class BBDownTLoginUtil
             Log(T("生成二维码...", "Generating the QR code..."));
             await ShowQrCodeAsync(url);
             qrCodeWritten = true;
+            QrCodeShown = true;
             parms.Set("auth_code", authCode);
             parms.Set("ts", AppKeys.UnixSeconds());
             parms.Remove("sign");
@@ -195,7 +206,7 @@ internal static class BBDownTLoginUtil
                 responseArray = await (await HTTPUtil.AppHttpClient.PostAsync(pollUrl, new FormUrlEncodedContent(parms.ToDictionary()))).Content.ReadAsByteArrayAsync();
                 web = Encoding.UTF8.GetString(responseArray);
                 return ReadTvQrStatus(web);
-            }, Task.Delay, TimeSpan.FromSeconds(1), () => Log(T("扫码成功, 请确认...", "Scanned. Confirm the login on your phone...")));
+            }, delay => Task.Delay(delay, cancellationToken), TimeSpan.FromSeconds(1), () => Log(T("扫码成功, 请确认...", "Scanned. Confirm the login on your phone...")));
             if (status == QrLoginStatus.Expired) { LogColor(T("二维码已过期, 请重新执行登录指令.", "The QR code has expired. Run the login command again.")); return 1; }
             using var loginDoc = JsonDocument.Parse(web);
             string cc = BilibiliApi.ReadPayload(loginDoc.RootElement, T("完成登录", "Completing login")).GetProperty("access_token").ToString();
@@ -203,8 +214,9 @@ internal static class BBDownTLoginUtil
             Log(T("登录成功", "Logged in"));
             return 0;
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { Log(T("已取消登录", "Sign-in canceled")); return 1; }
         catch (Exception e) { LogError(ErrorText.Describe(e)); return 1; }
-        finally { if (qrCodeWritten) DeleteQrCode(); }
+        finally { if (qrCodeWritten) { DeleteQrCode(); QrCodeShown = false; } }
     }
 
     internal static QrLoginStatus ReadWebQrStatus(string responseBody)

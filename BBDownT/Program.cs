@@ -51,7 +51,9 @@ partial class Program
 
     private static void Console_CancelKeyPress(object? sender, ConsoleCancelEventArgs e)
     {
-        LogWarn("Force Exit...");
+        BBDownTLoginUtil.DeleteQrCodeIfShown();
+        if (TuiApp.Active) TuiApp.Interrupt();
+        else LogWarn("Force Exit...");
         try
         {
             Console.ResetColor();
@@ -209,10 +211,10 @@ partial class Program
         rootCommand.Directives.Add(new EnvironmentVariablesDirective());
 
         //WEB登录
-        loginCommand.SetAction(_ => (login ?? BBDownTLoginUtil.LoginWEB)());
+        loginCommand.SetAction(_ => (login ?? (() => BBDownTLoginUtil.LoginWEB()))());
 
         //TV登录
-        loginTVCommand.SetAction(_ => (loginTv ?? BBDownTLoginUtil.LoginTV)());
+        loginTVCommand.SetAction(_ => (loginTv ?? (() => BBDownTLoginUtil.LoginTV()))());
 
         var parserConfiguration = new ParserConfiguration { EnablePosixBundling = false };
         var invocationConfiguration = new InvocationConfiguration
@@ -660,10 +662,12 @@ partial class Program
         if (task is null) return await download();
         task.ReportProgress(0);
         task.PageStarted?.Invoke(page);
+        var problems = CaptureProblems();
         try
         {
             var outcome = await download();
-            task.PageFinished?.Invoke(page, outcome, null);
+            task.PageFinished?.Invoke(page, outcome,
+                outcome == DownloadPageOutcome.Failed && problems.Last is { } reason ? new InvalidOperationException(reason) : null);
             return outcome;
         }
         catch (Exception error)

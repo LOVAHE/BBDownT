@@ -27,54 +27,77 @@ internal static partial class TuiApp
     }
 
     private static TrackChoice? ChooseTracks(MyOption option, string title, string meta, ParsedResult tracks, int duration,
-        string finish, bool moreAfter, Action? info, TrackChoice? current = null)
+        string finish, bool moreAfter, Action? info, TrackChoice? current = null, string? audioMeta = null)
     {
         var next = T("回车下一步", "Enter next");
+        var tag = current is null ? null : T("当前", "Current");
+        if (tracks.IsPreviewOnly) meta = $"{T("仅试看片段", "Preview clip only")} · {meta}";
+        audioMeta ??= T("选择音轨", "Choose an audio track");
         var encoding = Priorities(option.EncodingPriority).ToDictionary(pair => pair.Key, pair => (byte)pair.Value);
         var audios = option.VideoOnly ? [] : tracks.AudioTracks.GroupBy(a => (a.shortCodecs, a.bandwith))
             .Select(g => g.First()).OrderByDescending(a => a.bandwith).ToList();
-        string? dfn = null;
-        string? codecs = null;
-        long videoRate = 0;
-        var summary = "";
-        if (tracks.VideoTracks.Count > 0 && !option.AudioOnly)
+        var videos = tracks.VideoTracks.Count > 0 && !option.AudioOnly
+            ? Program.SortTracks(tracks.VideoTracks, [], [], false, false).GroupBy(v => (v.dfn, v.codecs)).Select(g => g.First()).ToList()
+            : [];
+        var videoIndex = -1;
+        if (videos.Count > 0)
         {
-            var videos = Program.SortTracks(tracks.VideoTracks, [], [], false, false)
-                .GroupBy(v => (v.dfn, v.codecs)).Select(g => g.First()).ToList();
-            var rows = videos.Select(v => new[]
-            {
-                QualityNames.Display(v.dfn), v.codecs, $"{v.bandwith} kbps",
-                Size(v.size > 0 ? v.size : (duration > 0 ? duration : v.dur) * v.bandwith * 1024 / 8)
-            }).ToList();
             var preferred = (current?.Dfn is { } kept ? videos.FirstOrDefault(v => v.dfn == kept && v.codecs == current.Codecs) : null)
                 ?? Program.SortTracks(videos, Program.ParseDfnPriority(option.DfnPriority), encoding, false, option.EncodingPriorityFirst).First();
-            var index = Select(title, meta, rows, videos.IndexOf(preferred), audios.Count > 1 || moreAfter ? next : finish,
-                current is null ? null : T("当前", "Current"), info);
-            if (index < 0) return null;
-            dfn = videos[index].dfn;
-            codecs = videos[index].codecs;
-            summary = $"{QualityNames.Display(dfn)} {codecs}";
-            videoRate = videos[index].bandwith;
+            videoIndex = videos.IndexOf(preferred);
         }
-
-        string? audioCodec = null;
-        long audioRate = 0;
+        var audioIndex = -1;
         if (audios.Count > 0)
         {
-            var chosen = (current?.AudioCodec is { } kept ? audios.FirstOrDefault(a => a.shortCodecs == kept && a.bandwith == current.AudioBandwidth) : null)
+            var preferred = (current?.AudioCodec is { } kept ? audios.FirstOrDefault(a => a.shortCodecs == kept && a.bandwith == current.AudioBandwidth) : null)
                 ?? Program.SortTracks(audios, encoding, option.AudioAscending).First();
+            audioIndex = audios.IndexOf(preferred);
+        }
+        var videoRows = videos.Select(v => new[]
+        {
+            VideoName(v), v.codecs, Bitrate(v.bandwith),
+            Size(v.size > 0 ? v.size : (duration > 0 ? duration : v.dur) * v.bandwith * 1024 / 8)
+        }).ToList();
+        var audioRows = audios.Select(a => new[]
+        {
+            AudioName(a), Bitrate(a.bandwith), Size((duration > 0 ? duration : a.dur) * a.bandwith * 1024 / 8)
+        }).ToList();
+        var recommendedVideo = videoIndex;
+        var recommendedAudio = audioIndex;
+        while (true)
+        {
+            if (videos.Count > 0)
+            {
+                var picked = Select(title, meta, videoRows, recommendedVideo, audios.Count > 1 || moreAfter ? next : finish, tag, info, videoIndex);
+                if (picked < 0) return null;
+                videoIndex = picked;
+            }
             if (audios.Count > 1)
             {
-                var rows = audios.Select(a => new[]
+                var picked = Select(title, audioMeta, audioRows, recommendedAudio, moreAfter ? next : finish, tag, info, audioIndex);
+                if (picked < 0)
                 {
-                    AudioName(a), $"{a.bandwith} kbps",
-                    Size((duration > 0 ? duration : a.dur) * a.bandwith * 1024 / 8)
-                }).ToList();
-                var index = Select(title, T("选择音轨", "Choose an audio track"), rows, audios.IndexOf(chosen),
-                    moreAfter ? next : finish, current is null ? null : T("当前", "Current"), info);
-                if (index < 0) return null;
-                chosen = audios[index];
+                    if (videos.Count > 0) continue;
+                    return null;
+                }
+                audioIndex = picked;
             }
+            break;
+        }
+
+        string? dfn = null, codecs = null, audioCodec = null;
+        long videoRate = 0, audioRate = 0;
+        var summary = "";
+        if (videoIndex >= 0)
+        {
+            dfn = videos[videoIndex].dfn;
+            codecs = videos[videoIndex].codecs;
+            videoRate = videos[videoIndex].bandwith;
+            summary = $"{QualityNames.Display(dfn)} {codecs}";
+        }
+        if (audioIndex >= 0)
+        {
+            var chosen = audios[audioIndex];
             audioCodec = chosen.shortCodecs;
             audioRate = chosen.bandwith;
             var audioText = $"{AudioName(chosen)} {chosen.bandwith}k";
@@ -83,6 +106,13 @@ internal static partial class TuiApp
         var shortText = dfn is not null ? $"{QualityNames.Display(dfn)} {codecs}" : summary;
         return new TrackChoice(dfn, codecs, audioCodec, audioRate, videoRate, audioRate, summary, shortText);
     }
+
+    private static string VideoName(Video video) =>
+        QualityNames.Display(video.dfn) + (video.unwatermarked ? $" · {T("无水印", "no watermark")}" : "");
+
+    private static string Bitrate(long kbps) => kbps > 0 ? $"{kbps} kbps" : "–";
+
+    private static string Blank(string value) => string.IsNullOrWhiteSpace(value) ? "–" : value;
 
     private static Task<ParsedResult> LoadTracksAsync(ListContext context, Page page) =>
         Spin(T("读取中", "Loading"), () => Quietly(() => Parser.ExtractTracksAsync(context.Aid, page.aid, page.cid, page.epid,
@@ -94,7 +124,19 @@ internal static partial class TuiApp
         InfoData? data = null;
         return () =>
         {
-            data ??= Spin(T("读取中", "Loading"), () => Quietly(async () =>
+            try
+            {
+                data ??= LoadInfo();
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            ShowInfo(data);
+        };
+
+        InfoData LoadInfo() =>
+            Spin(T("读取中", "Loading"), () => Quietly(async () =>
             {
                 var details = LoadDetailsAsync(context.Option, page);
                 var segments = knownSegments is null ? FindSegmentsAsync(context.Option, [page], false) : null;
@@ -104,8 +146,6 @@ internal static partial class TuiApp
                     string.IsNullOrWhiteSpace(page.desc) ? context.Info.Desc : page.desc, page, tracks,
                     subtitles, points.Count > 0 ? points : tracks.ExtraPoints, found);
             })).GetAwaiter().GetResult();
-            ShowInfo(data);
-        };
     }
 
     private static async Task<(List<Subtitle>? Subtitles, List<ViewPoint> Points)> LoadDetailsAsync(MyOption option, Page page)
@@ -162,9 +202,9 @@ internal static partial class TuiApp
             Table(lines, [T("画质", "Quality"), T("分辨率", "Resolution"), T("帧率", "FPS"), T("编码", "Codec"), T("码率", "Bitrate"), T("大小", "Size")],
                 videos.Select(v => new[]
                 {
-                    QualityNames.Display(v.dfn), (v.res ?? "").Replace('x', '×'), FrameRate(v.fps), v.codecs, $"{v.bandwith} kbps",
+                    VideoName(v), Blank((v.res ?? "").Replace('x', '×')), Blank(FrameRate(v.fps)), v.codecs, Bitrate(v.bandwith),
                     Size(v.size > 0 ? v.size : (duration > 0 ? duration : v.dur) * v.bandwith * 1024.0 / 8)
-                }).ToList(), urls ? videos.Select(v => v.baseUrl).ToList() : null, width, room);
+                }).ToList(), urls ? videos.Select(v => v.baseUrl).ToList() : null, width, room, [2, 1]);
         }
 
         var audios = data.Tracks.AudioTracks.OrderByDescending(a => a.bandwith).ToList();
@@ -174,7 +214,7 @@ internal static partial class TuiApp
             Table(lines, [T("编码", "Codec"), T("码率", "Bitrate"), T("大小", "Size")],
                 audios.Select(a => new[]
                 {
-                    AudioName(a), $"{a.bandwith} kbps", Size((duration > 0 ? duration : a.dur) * a.bandwith * 1024.0 / 8)
+                    AudioName(a), Bitrate(a.bandwith), Size((duration > 0 ? duration : a.dur) * a.bandwith * 1024.0 / 8)
                 }).ToList(), urls ? audios.Select(a => a.baseUrl).ToList() : null, width, room);
         }
 
@@ -294,14 +334,22 @@ internal static partial class TuiApp
         lines.Add(count is null ? $"  [bold]{Esc(name)}[/]" : $"  [bold]{Esc(name)}[/] [{Dim}]· {Esc(count)}[/]");
     }
 
-    private static void Table(List<string> lines, string[]? header, List<string[]> rows, List<string>? urls, int width, int room)
+    private static void Table(List<string> lines, string[]? header, List<string[]> rows, List<string>? urls, int width, int room,
+        int[]? optional = null)
     {
         var all = header is null ? rows : [header, .. rows];
         var columns = all[0].Length;
         var widths = Enumerable.Range(0, columns).Select(c => all.Max(r => Width(r[c]))).ToArray();
         var numeric = Enumerable.Range(0, columns).Select(c => rows.All(r => IsQuantity(r[c]))).ToArray();
-        string Row(string[] cells) => string.Join("   ", cells.Select((cell, c) =>
-            numeric[c] ? new string(' ', widths[c] - Width(cell)) + cell : Pad(cell, widths[c]))).TrimEnd();
+        var hidden = new HashSet<int>();
+        var gap = "   ";
+        int Total() => Enumerable.Range(0, columns).Where(c => !hidden.Contains(c)).Sum(c => widths[c])
+            + gap.Length * (columns - hidden.Count - 1);
+        if (Total() > room - 2) gap = "  ";
+        foreach (var column in optional ?? [])
+            if (Total() > room - 2) hidden.Add(column);
+        string Row(string[] cells) => string.Join(gap, cells.Select((cell, c) => (cell, c)).Where(x => !hidden.Contains(x.c)).Select(x =>
+            numeric[x.c] ? new string(' ', widths[x.c] - Width(x.cell)) + x.cell : Pad(x.cell, widths[x.c]))).TrimEnd();
         if (header is not null) lines.Add($"    [{Dim}]{Esc(Fit(Row(header), room - 2))}[/]");
         for (var i = 0; i < rows.Count; i++)
         {
@@ -332,9 +380,22 @@ internal static partial class TuiApp
                 var w = Cells(element);
                 if (used + w > columns && line.Length > 0)
                 {
-                    result.Add(line.ToString().TrimEnd());
-                    line.Clear();
-                    used = 0;
+                    var current = line.ToString();
+                    var cut = element != " " ? current.LastIndexOf(' ') : -1;
+                    if (cut > 0 && current.Length - cut <= columns / 2)
+                    {
+                        result.Add(current[..cut].TrimEnd());
+                        var carried = current[(cut + 1)..];
+                        line.Clear().Append(carried);
+                        used = Elements(carried).Sum(Cells);
+                    }
+                    else
+                    {
+                        result.Add(current.TrimEnd());
+                        line.Clear();
+                        used = 0;
+                    }
+                    if (element == " " && line.Length == 0) continue;
                 }
                 line.Append(element);
                 used += w;
