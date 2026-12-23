@@ -92,6 +92,7 @@ public static class Entity
         public int dur;
         public double size;
         public bool unwatermarked;
+        public IReadOnlyList<string> urls = [];
 
         public override bool Equals(object? obj)
         {
@@ -119,6 +120,7 @@ public static class Entity
         public required string codecs;
         public required long bandwith;
         public required int dur;
+        public IReadOnlyList<string> urls = [];
         
         // E-AC-3 => EAC3
         public string shortCodecs => codecs.ToUpper().Replace("-", string.Empty);

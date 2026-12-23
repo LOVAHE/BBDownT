@@ -124,6 +124,9 @@ internal static partial class TuiApp
             case "/settings" or "/setting" or "/config":
                 if (RunSettings()) ClearScreen();
                 return false;
+            case "/nodes" or "/node":
+                RunNodes();
+                return false;
             case "/login":
                 await LoginAsync(BBDownTLoginUtil.LoginWEB);
                 return false;
@@ -555,6 +558,8 @@ internal static partial class TuiApp
         return lines;
     }
 
+    private static string ScrollHint(bool more) => $"  [{Dim}]{(more ? T("↓ 还有更多", "↓ more") : T("↑ 已到底", "↑ end"))}[/]";
+
     private static int BarWidth(int reserved) => Math.Clamp(WindowWidth() - reserved, 10, 50);
 
     private static List<string> Heading(string title, string summary)
@@ -636,6 +641,7 @@ internal static partial class TuiApp
     private static (string Name, string Description)[] Commands =>
     [
         ("/settings", T("设置", "Settings")),
+        ("/nodes", T("选择下载节点并测速", "Choose a download node and test speeds")),
         ("/login", T("登录网页账号", "Sign in with a web account")),
         ("/logintv", T("登录 TV 账号", "Sign in with a TV account")),
         ("/quit", T("退出", "Quit"))
@@ -960,7 +966,7 @@ internal static partial class TuiApp
 
         new(T("网络", "Network"), T("强制 HTTP", "Force HTTP"), ["--force-http"], "choice", [("", T("自动", "Auto")), ("true", T("开启", "On")), ("false", T("关闭", "Off"))], T("自动", "Auto")),
         new(T("网络", "Network"), T("替换下载服务器", "Replace download host"), ["--force-replace-host"], "bool", Toggle(T("开启", "On"), T("关闭", "Off")), Default: "true"),
-        new(T("网络", "Network"), T("指定下载服务器", "Download host"), ["--upos-host"], "text", [], T("不指定", "Not set")),
+        new(T("网络", "Network"), T("指定下载服务器", "Download host"), ["--upos-host"], "node", [], T("不指定", "Not set"), Validate: DownloadNodes.Validate),
         new(T("网络", "Network"), T("允许 PCDN", "Allow PCDN"), ["--allow-pcdn"], "bool", Toggle(T("允许", "Allow"), T("不允许", "Don't allow")), Default: "false"),
         new(T("网络", "Network"), "User-Agent", ["--user-agent", "-ua"], "text", [], T("自动", "Auto")),
 
@@ -1007,6 +1013,7 @@ internal static partial class TuiApp
             "bool" or "api" or "choice" => setting.Choices.FirstOrDefault(c => c.Value.Equals(value, StringComparison.OrdinalIgnoreCase)).Label
                 ?? (value.Length == 0 ? setting.Empty : value),
             "categories" => string.Join(T("、", ", "), SponsorSegments.Split(value).Select(SponsorSegments.Name)),
+            "node" when DownloadNodes.Find(value) is { } node => $"{node.Id} · {node.ProviderName}",
             _ => value.Length == 0 ? setting.Empty : value
         };
     }
@@ -1081,7 +1088,7 @@ internal static partial class TuiApp
                 ""
             };
             lines.AddRange(rows.Skip(top).Take(window).Select(r => r.Line));
-            if (rows.Count > window) lines.Add($"    [{Dim}]{(top + window < rows.Count ? T("↓ 还有更多", "↓ more") : T("↑ 已到底", "↑ end"))}[/]");
+            if (rows.Count > window) lines.Add($"  {ScrollHint(top + window < rows.Count)}");
             lines.Add("");
             if (note is not null) lines.Add($"  {note}");
             lines.AddRange(hints);
@@ -1143,6 +1150,12 @@ internal static partial class TuiApp
                 var picked = PickCategories(SponsorSegments.Split(SettingValue(setting, editor)));
                 if (picked is null) return null;
                 value = string.Join(",", picked);
+                break;
+            }
+            case "node":
+            {
+                if (PickNode(SettingValue(setting, editor)) is not { } picked) return null;
+                value = picked;
                 break;
             }
             default:

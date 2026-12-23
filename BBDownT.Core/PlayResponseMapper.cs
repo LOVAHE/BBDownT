@@ -28,6 +28,7 @@ internal static class PlayResponseMapper
                     dfn = IntlQualityLabel(quality, description),
                     dur = duration,
                     baseUrl = SelectPreferredUrl(resource, isExcludedUrl, "url"),
+                    urls = ReadUrls(resource, "url"),
                     bandwith = (long)(ReadNumber(resource, "bandwidth") / 1000),
                     codecs = ReadIntlVideoCodec(resource),
                     size = ReadNumber(resource, "size"),
@@ -51,6 +52,7 @@ internal static class PlayResponseMapper
                     dfn = id,
                     dur = duration,
                     baseUrl = SelectPreferredUrl(resource, isExcludedUrl, "url"),
+                    urls = ReadUrls(resource, "url"),
                     bandwith = (long)(ReadNumber(resource, "bandwidth") / 1000),
                     codecs = NormalizeAudioCodec(ReadText(resource, "codecs"))
                 };
@@ -111,6 +113,7 @@ internal static class PlayResponseMapper
                 dfn = IntlQualityLabel(videoId, ReadText(streamInfo, "description")),
                 bandwith = Convert.ToInt64(dashVideo.GetProperty("bandwidth").ToString()) / 1000,
                 baseUrl = SelectPreferredUrl(dashVideo, isExcludedUrl),
+                urls = ReadUrls(dashVideo),
                 codecs = GetVideoCodec(dashVideo.GetProperty("codecid").ToString()),
                 size = dashVideo.TryGetProperty("size", out var sizeNode)
                     ? Convert.ToDouble(sizeNode.ToString())
@@ -132,6 +135,7 @@ internal static class PlayResponseMapper
                 dur = duration,
                 bandwith = Convert.ToInt64(node.GetProperty("bandwidth").ToString()) / 1000,
                 baseUrl = SelectPreferredUrl(node, isExcludedUrl),
+                urls = ReadUrls(node),
                 codecs = "M4A"
             };
             if (!parsedResult.AudioTracks.Contains(audio))
@@ -199,6 +203,7 @@ internal static class PlayResponseMapper
                 dfn = Config.qualitys.GetValueOrDefault(videoId, videoId),
                 bandwith = Convert.ToInt64(node.GetProperty("bandwidth").ToString()) / 1000,
                 baseUrl = SelectPreferredUrl(node, isExcludedUrl),
+                urls = ReadUrls(node),
                 codecs = GetVideoCodec(node.GetProperty("codecid").ToString()),
                 size = node.TryGetProperty("size", out var sizeNode)
                     ? Convert.ToDouble(sizeNode.ToString())
@@ -414,6 +419,7 @@ internal static class PlayResponseMapper
             dur = duration,
             bandwith = Convert.ToInt64(node.GetProperty("bandwidth").ToString()) / 1000,
             baseUrl = SelectPreferredUrl(node, isExcludedUrl),
+            urls = ReadUrls(node),
             codecs = normalizeCodec ? NormalizeAudioCodec(codec) : codec
         };
     }
@@ -431,13 +437,19 @@ internal static class PlayResponseMapper
 
     private static string SelectPreferredUrl(JsonElement node, Func<string, bool> isExcludedUrl, string urlProperty = "base_url")
     {
+        var urls = ReadUrls(node, urlProperty);
+        return urls.FirstOrDefault(url => !isExcludedUrl(url), urls[0]);
+    }
+
+    internal static List<string> ReadUrls(JsonElement node, string urlProperty = "base_url")
+    {
         var urls = new List<string> { node.GetProperty(urlProperty).ToString() };
         if (node.TryGetProperty("backup_url", out var backupUrl)
             && backupUrl.ValueKind == JsonValueKind.Array)
         {
             urls.AddRange(backupUrl.EnumerateArray().Select(item => item.ToString()));
         }
-        return urls.FirstOrDefault(url => !isExcludedUrl(url), urls[0]);
+        return urls;
     }
 
     private static bool TryGetDash(JsonElement root, out JsonElement dash)

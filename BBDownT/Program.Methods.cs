@@ -219,6 +219,7 @@ internal partial class Program
             ?? (option.UseIntlApi && (option.DownloadDanmaku || option.DanmakuOnly)
                 ? T("国际站弹幕暂不支持，请去掉 --download-danmaku 或 --danmaku-only", "Danmaku isn't supported for international videos yet; remove --download-danmaku or --danmaku-only") : null)
             ?? ValidateDanmakuFormats(option.DownloadDanmakuFormats)
+            ?? DownloadNodes.Validate(option.UposHost)
             ?? ValidateSavePathTemplates(option);
 
     internal static string? ValidateExclusiveOptions(MyOption option)
@@ -428,17 +429,31 @@ internal partial class Program
         }
         else
         {
-            if (selectedVideo != null)
+            var host = DownloadNodes.ResolveHost(myOption.UposHost);
+            var videoUrl = selectedVideo is null ? null : DownloadNodes.Route(selectedVideo.baseUrl, selectedVideo.urls, host);
+            var audioUrl = selectedAudio is null ? null : DownloadNodes.Route(selectedAudio.baseUrl, selectedAudio.urls, host);
+            if (videoUrl is null && audioUrl is null)
             {
-                LogWarn(T($"尝试将视频流强制替换为{myOption.UposHost}……", $"Switching video stream to {myOption.UposHost}..."));
-                selectedVideo.baseUrl = UposRegex().Replace(selectedVideo.baseUrl, $"://{myOption.UposHost}/");
+                if (selectedVideo is not null || selectedAudio is not null)
+                    LogWarn(T("该视频不支持此节点，已使用原节点", "This video isn't available on that node; using the original one"));
+                return;
             }
-            if (selectedAudio != null)
-            {
-                LogWarn(T($"尝试将音频流强制替换为{myOption.UposHost}……", $"Switching audio stream to {myOption.UposHost}..."));
-                selectedAudio.baseUrl = UposRegex().Replace(selectedAudio.baseUrl, $"://{myOption.UposHost}/");
-            }
+            if (selectedVideo is not null)
+                selectedVideo.baseUrl = SwitchNode(selectedVideo.baseUrl, videoUrl, host, T("视频", "video"));
+            if (selectedAudio is not null)
+                selectedAudio.baseUrl = SwitchNode(selectedAudio.baseUrl, audioUrl, host, T("音频", "audio"));
         }
+    }
+
+    private static string SwitchNode(string url, string? routed, string host, string track)
+    {
+        if (routed is null)
+        {
+            LogWarn(T($"接口没有给出 {host} 的{track}地址，保留原来的节点", $"The API offered no {track} address on {host}; keeping the original node"));
+            return url;
+        }
+        LogWarn(T($"尝试将{track}流强制替换为{host}……", $"Switching {track} stream to {host}..."));
+        return routed;
     }
 
     /// <summary>
@@ -664,6 +679,4 @@ internal partial class Program
     private static partial Regex PcdnRegex();
     [GeneratedRegex("://.*akamaized\\.net/")]
     private static partial Regex AkamRegex();
-    [GeneratedRegex("://[^/]+/")]
-    private static partial Regex UposRegex();
 }

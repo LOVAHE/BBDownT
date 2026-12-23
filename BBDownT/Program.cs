@@ -26,7 +26,7 @@ namespace BBDownT;
 
 partial class Program
 {
-    private static readonly string BACKUP_HOST = "upos-sz-mirrorcoso1.bilivideo.com";
+    private static readonly string BACKUP_HOST = DownloadNodes.DefaultHost;
     public static string SinglePageDefaultSavePath { get; set; } = "<videoTitle>";
     public static string MultiPageDefaultSavePath { get; set; } = "<videoTitle>/[P<pageNumberWithZero:2>]<pageTitle>";
 
@@ -88,7 +88,8 @@ partial class Program
         Func<Task<int>>? update = null,
         Func<bool, Task<int>>? loginIntl = null,
         Func<Task<int>>? login = null,
-        Func<Task<int>>? loginTv = null)
+        Func<Task<int>>? loginTv = null,
+        Func<CancellationToken, Task<int>>? nodes = null)
     {
         var rootCommand = CommandLineInvoker.GetRootCommand(runApp);
         var updateOption = new Option<bool>("--update")
@@ -131,6 +132,9 @@ partial class Program
         loginIntlCommand.SetAction(parseResult =>
             (loginIntl ?? BBDownTIntlLoginUtil.RunAsync)(parseResult.GetValue(importIntlCookie)));
         rootCommand.Subcommands.Add(loginIntlCommand);
+        var nodesCommand = new Command("nodes", T("列出下载节点并测速", "List the download nodes and test their speed"));
+        nodesCommand.SetAction((_, token) => (nodes ?? NodeSpeedTest.PrintAsync)(token));
+        rootCommand.Subcommands.Add(nodesCommand);
         var serverUrlOpt = new Option<string>("--listen", "-l")
         {
             Description = T("服务器监听url", "URL for the server to listen on")
