@@ -175,7 +175,7 @@ public class RangeDownloadStateMachineTests
             var bodyRequests = 0;
             using var client = CreateClient(request =>
             {
-                if (request.Headers.Range is not null) bodyRequests++;
+                if (!request.IsSizeProbe()) bodyRequests++;
                 var response = CreateResponse(HttpStatusCode.OK, [], declaredLength: 4);
                 response.Headers.TryAddWithoutValidation("ETag", tag);
                 return response;

@@ -186,7 +186,7 @@ public class IntlMediaRequestTests
             Assert.Equal(SignedUrl, request.RequestUri!.OriginalString);
             Assert.Equal("https://www.bilibili.com/", request.Headers.Referrer!.AbsoluteUri);
             Assert.Equal("Mozilla/5.0", Assert.Single(request.Headers.GetValues("User-Agent")));
-            Assert.Null(request.Headers.Range);
+            Assert.Equal("bytes=0-0", request.Headers.Range!.ToString());
             return SizeResponse();
         }));
 

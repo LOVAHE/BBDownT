@@ -22,6 +22,8 @@ internal static class BBDownTDownloadUtil
 {
     internal const long DefaultClipSize = 20L * 1024 * 1024;
     internal const int DefaultConnections = 16;
+    private const long SmallestClipSize = 1024 * 1024;
+    private static readonly TimeSpan LongestSilence = TimeSpan.FromSeconds(30);
     private const string ClipIndexFormat = "00000";
 
     public sealed record DownloadConfig
@@ -92,7 +94,9 @@ internal static class BBDownTDownloadUtil
         var retainedLength = append ? state!.LocalLength : 0;
         var requestedFrom = append ? checked(fromPosition + retainedLength) : fromPosition;
         var international = BBDownT.Core.Config.COOKIE_IS_INTL;
-        using var request = MediaRequestPolicy.CreateRequest(url, international, requestedFrom, toPosition);
+        var lastPosition = toPosition ?? expectedResource?.TotalLength - 1;
+        using var request = MediaRequestPolicy.CreateRequest(url, international, requestedFrom,
+            lastPosition >= requestedFrom ? lastPosition : null);
         var requestValidator = expectedResource?.Validator ?? (sameSource ? state!.Validator : null);
         if (requestValidator is { IsUsable: true }) requestValidator.Apply(request);
         var client = httpClient ?? AppHttpClient;
@@ -145,7 +149,8 @@ internal static class BBDownTDownloadUtil
                 && (toPosition is null || toPosition == fullLength - 1);
             if (failOnRangeNotSupported && (requestedFrom > 0 || toPosition is not null) && !replacedWholeObject)
             {
-                if (expectedResource is not null && expectedResource.Validator.KnownChanged(remoteValidator))
+                if (expectedResource is not null && (expectedResource.Validator.KnownChanged(remoteValidator)
+                    || expectedResource.Validator.DiffersOnlyInCase(remoteValidator)))
                     throw CdnVariantMismatch(T("远端资源版本已变化，请重新解析后重试", "The remote resource version changed. Parse again and retry"));
                 throw new NotSupportedException("Range request is not supported.");
             }
@@ -178,7 +183,7 @@ internal static class BBDownTDownloadUtil
         // No truncation happens until a successful, correctly ranged response.
         if (!append && !comparePrefix) { local.SetLength(0); existing = 0; }
         using var remote = await ReadRemoteAsync(token => new ValueTask<Stream>(response.Content.ReadAsStreamAsync(token)),
-            client.Timeout, cancellationToken);
+            GetIdleTimeout(client), cancellationToken);
         await CopyVerifiedRangeAsync(local, remote, append ? retainedLength : 0,
             comparePrefix, responseLength,
             async (length, hash, complete) =>
@@ -189,7 +194,7 @@ internal static class BBDownTDownloadUtil
                     totalLength, complete, length, hash, remoteValidator)
                     { SourceObjectHash = sourceObjectHash }
                     .SaveAsync(validatorPath, restrictedOutputRoot);
-            }, client.Timeout, cancellationToken,
+            }, GetIdleTimeout(client), cancellationToken,
             update => onTransferProgress?.Invoke(id, update with { TotalLength = totalLength }),
             checkpointVerifiedPrefix: remoteValidator.HasStrongEntityTag);
     }
@@ -309,10 +314,19 @@ internal static class BBDownTDownloadUtil
         }
     }
 
+    private static TimeSpan GetIdleTimeout(HttpClient client) => client.Timeout < LongestSilence ? client.Timeout : LongestSilence;
+
     private static async Task<HttpResponseMessage> SendMediaRequestAsync(HttpClient client,
         HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        try { return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken); }
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        deadline.CancelAfter(GetIdleTimeout(client));
+        try { return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token); }
+        catch (OperationCanceledException error) when (!cancellationToken.IsCancellationRequested && deadline.IsCancellationRequested)
+        {
+            throw new DownloadInterruptedException(T("请求媒体服务器超时", "The media server request timed out"),
+                new TaskCanceledException(error.Message, new TimeoutException(error.Message, error)));
+        }
         catch (OperationCanceledException error) when (NetworkRetry.IsTransient(error, cancellationToken))
         {
             // Keep true HTTP deadlines distinct from caller/peer cancellation
@@ -464,7 +478,7 @@ internal static class BBDownTDownloadUtil
             config.RelatedTask?.ReportProgress(1);
             return [];
         }
-        List<Clip> allClips = GetAllClips(fileSize, config.ClipSize);
+        List<Clip> allClips = GetAllClips(fileSize, FitClipSize(fileSize, config.ClipSize));
         var clipPaths = allClips.Select(clip => GetClipPath(path, clip.index)).ToArray();
         if (allClips.Count > 1 && !metadata.Validator.IsUsable)
         {
@@ -648,19 +662,33 @@ internal static class BBDownTDownloadUtil
     {
         if (config.RelatedTask is null && config.ProgressGroup is null)
         {
-            var exitCode = await BBDownTAria2c.DownloadFileByAria2cAsync(url, path, config.Aria2cArgs);
-            Console.WriteLine();
+            var exitCode = await RetryWithKnownSizeAsync(url, config, async size =>
+            {
+                var code = await BBDownTAria2c.DownloadFileByAria2cAsync(url, path, config.Aria2cArgs, size);
+                Console.WriteLine();
+                return code;
+            }, code => code);
             EnsureAria2cDownloadSucceeded(exitCode, path);
             return;
         }
         using var progress = config.ProgressGroup?.Begin(0) ?? new ProgressBar(config.RelatedTask);
-        var result = await BBDownTAria2c.DownloadFileByAria2cAsync(url, path, config.Aria2cArgs, (value, completed, total) =>
+        var result = await RetryWithKnownSizeAsync(url, config, size => BBDownTAria2c.DownloadFileByAria2cAsync(url, path, config.Aria2cArgs, (value, completed, total) =>
         {
             progress.SetTotalLength(total);
             progress.ReportDownload(value, completed);
-        });
+        }, size), captured => captured.ExitCode);
         if (result.ExitCode == 0) progress.ReportDownload(1, File.Exists(path) ? new FileInfo(path).Length : 0);
         EnsureAria2cDownloadSucceeded(result.ExitCode, path, result.Reason);
+    }
+
+    internal static async Task<TResult> RetryWithKnownSizeAsync<TResult>(string url, DownloadConfig config,
+        Func<long?, Task<TResult>> run, Func<TResult, int> exitCode, HttpClient? httpClient = null)
+    {
+        var result = await run(null);
+        if (exitCode(result) != BBDownTAria2c.UnexpectedResponse) return result;
+        LogDebug(T("节点拒绝整文件请求，改为按范围请求", "The node refused a whole-file request; requesting ranges instead"));
+        var metadata = await GetResourceMetadataAsync(url, httpClient, retryDelay: config.RetryDelay, cancellationToken: config.CancellationToken);
+        return await run(metadata.TotalLength);
     }
 
     internal static void EnsureAria2cDownloadSucceeded(int exitCode, string path, string? reason = null)
@@ -732,6 +760,9 @@ internal static class BBDownTDownloadUtil
         return deletedCount;
     }
 
+    internal static long FitClipSize(long fileSize, long largest) =>
+        Math.Min(largest, Math.Max(SmallestClipSize, (fileSize + DefaultConnections - 1) / DefaultConnections));
+
     //此函数主要是切片下载逻辑
     internal static List<Clip> GetAllClips(long fileSize, long clipSize = DefaultClipSize)
     {
@@ -770,7 +801,7 @@ internal static class BBDownTDownloadUtil
         HttpClient? httpClient, bool? international, CancellationToken cancellationToken, bool allowBareCdnTag)
     {
         var intl = international ?? BBDownT.Core.Config.COOKIE_IS_INTL;
-        using var httpRequestMessage = MediaRequestPolicy.CreateRequest(url, intl);
+        using var httpRequestMessage = MediaRequestPolicy.CreateRequest(url, intl, 0, 0);
         using var response = await SendMediaRequestAsync(httpClient ?? AppHttpClient,
             httpRequestMessage, cancellationToken);
         NetworkRetry.EnsureSuccessStatusCode(response);

@@ -14,6 +14,11 @@ internal sealed class DelegateHandler(Func<HttpRequestMessage, CancellationToken
         => send(request, cancellationToken);
 }
 
+internal static class HttpRequestTestExtensions
+{
+    internal static bool IsSizeProbe(this HttpRequestMessage request) => request.Headers.Range?.ToString() == "bytes=0-0";
+}
+
 internal sealed class MemoryContent(Func<Stream, CancellationToken, Task> write) : HttpContent
 {
     internal bool Disposed { get; private set; }

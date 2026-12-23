@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http.Headers;
+
 namespace BBDownT.Tests;
 
 public class Aria2cDownloadTests
@@ -66,6 +69,45 @@ public class Aria2cDownloadTests
 
         Assert.Equal(new[] { url, "-d", Path.GetDirectoryName(path)!, "-o", Path.GetFileName(path) }, args.TakeLast(5));
         Assert.DoesNotContain(args, argument => argument.StartsWith("--on-download-complete") || argument.StartsWith("--log"));
+    }
+
+    [Theory]
+    [InlineData(22, new long[] { 0, 4096 })]
+    [InlineData(7, new long[] { 0 })]
+    public async Task RefusedWholeFileRequests_AreRetriedWithTheFileSize(int firstExitCode, long[] expectedSizes)
+    {
+        using var client = new HttpClient(new DelegateHandler(request =>
+        {
+            if (!request.IsSizeProbe()) return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent([1]) };
+            response.Content.Headers.ContentRange = new ContentRangeHeaderValue(0, 0, 4096);
+            return response;
+        }));
+        var sizes = new List<long>();
+
+        var exitCode = await BBDownTDownloadUtil.RetryWithKnownSizeAsync("https://cdn.test/v.m4s", new(), size =>
+        {
+            sizes.Add(size ?? 0);
+            return Task.FromResult(size is null ? firstExitCode : 0);
+        }, code => code, client);
+
+        Assert.Equal(expectedSizes, sizes);
+        Assert.Equal(firstExitCode == 22 ? 0 : firstExitCode, exitCode);
+    }
+
+    [Fact]
+    public void KnownSize_IsHandedOverWithTheUntouchedUrlAndName()
+    {
+        const string url = "https://upos.example.test/v.m4s?a=1&uparams=e,oi&b=<x>";
+        const string path = "/in-memory/out/a & \"b\".mp4";
+
+        var args = BBDownTAria2c.BuildDownloadArguments(url, path, "", international: false, size: 4096);
+        var file = System.Xml.Linq.XElement.Parse(BBDownTAria2c.BuildMetalink(url, path, 4096)!).Elements().Single();
+
+        Assert.Equal(new[] { "-M", "-", "-d", Path.GetDirectoryName(path)! }, args.TakeLast(4));
+        Assert.DoesNotContain(url, args);
+        Assert.Equal(Path.GetFileName(path), file.Attribute("name")!.Value);
+        Assert.Equal(new[] { "4096", url }, file.Elements().Select(item => item.Value));
     }
 
     [Fact]

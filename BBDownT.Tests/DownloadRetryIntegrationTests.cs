@@ -128,7 +128,7 @@ public class DownloadRetryIntegrationTests
         var calls = 0;
         using var client = new HttpClient(new DelegateHandler(async (request, token) =>
         {
-            if (request.Headers.Range is null) return Probe(4);
+            if (request.IsSizeProbe()) return Probe(4);
             calls++;
             await Task.Delay(Timeout.InfiniteTimeSpan, token);
             throw new InvalidOperationException("Unreachable");
@@ -183,8 +183,8 @@ public class DownloadRetryIntegrationTests
         private bool interrupted;
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (request.Headers.Range is null) return Task.FromResult(Probe(bytes.Length));
-            var range = Assert.Single(request.Headers.Range.Ranges);
+            if (request.IsSizeProbe()) return Task.FromResult(Probe(bytes.Length));
+            var range = Assert.Single(request.Headers.Range!.Ranges);
             var start = range.From!.Value;
             Assert.True(start >= part, "Completed part must not request another body");
             Starts.Enqueue(start);

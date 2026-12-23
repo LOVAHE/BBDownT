@@ -6,6 +6,7 @@ using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using System.Xml.Linq;
 using static BBDownT.Core.UiText;
 
 namespace BBDownT;
@@ -13,34 +14,51 @@ namespace BBDownT;
 static partial class BBDownTAria2c
 {
     public static string ARIA2C = "aria2c";
+    internal const int UnexpectedResponse = 22;
 
-    public static async Task<int> RunCommandCodeAsync(string command, IEnumerable<string> args)
+    public static async Task<int> RunCommandCodeAsync(string command, IEnumerable<string> args, string? input = null)
     {
         using Process p = new();
         p.StartInfo.UseShellExecute = false;
         p.StartInfo.RedirectStandardOutput = false;
         p.StartInfo.FileName = command;
         foreach (var arg in args) p.StartInfo.ArgumentList.Add(arg);
-        p.Start();
+        await StartAsync(p, input);
         await p.WaitForExitAsync();
         return p.ExitCode;
     }
 
-    public static async Task<int> DownloadFileByAria2cAsync(string url, string path, string extraArgs)
-        => await RunCommandCodeAsync(ARIA2C, BuildDownloadArguments(url, path, extraArgs));
+    private static async Task StartAsync(Process process, string? input)
+    {
+        process.StartInfo.RedirectStandardInput = input is not null;
+        if (input is not null) process.StartInfo.StandardInputEncoding = new UTF8Encoding(false);
+        process.Start();
+        if (input is null) return;
+        await process.StandardInput.WriteAsync(input);
+        process.StandardInput.Close();
+    }
+
+    public static async Task<int> DownloadFileByAria2cAsync(string url, string path, string extraArgs, long? size = null)
+        => await RunCommandCodeAsync(ARIA2C, BuildDownloadArguments(url, path, extraArgs, size: size), BuildMetalink(url, path, size));
+
+    internal static string? BuildMetalink(string url, string path, long? size) => size is null ? null
+        : new XElement(Metalink + "metalink", new XElement(Metalink + "file", new XAttribute("name", Path.GetFileName(path)),
+            new XElement(Metalink + "size", size), new XElement(Metalink + "url", url))).ToString(SaveOptions.DisableFormatting);
+
+    private static readonly XNamespace Metalink = "urn:ietf:params:xml:ns:metalink";
 
     internal sealed record CapturedResult(int ExitCode, string? Reason);
 
     internal static async Task<CapturedResult> DownloadFileByAria2cAsync(string url, string path, string extraArgs,
-        Action<double, long, long> report)
+        Action<double, long, long> report, long? size = null)
     {
         using Process p = new();
         p.StartInfo.UseShellExecute = false;
         p.StartInfo.RedirectStandardOutput = true;
         p.StartInfo.RedirectStandardError = true;
         p.StartInfo.FileName = ARIA2C;
-        foreach (var arg in BuildDownloadArguments(url, path, "--summary-interval=1 " + extraArgs)) p.StartInfo.ArgumentList.Add(arg);
-        p.Start();
+        foreach (var arg in BuildDownloadArguments(url, path, "--summary-interval=1 " + extraArgs, size: size)) p.StartInfo.ArgumentList.Add(arg);
+        await StartAsync(p, BuildMetalink(url, path, size));
         var errors = p.StandardError.ReadToEndAsync();
         string? reason = null;
         while (await p.StandardOutput.ReadLineAsync() is { } line)
@@ -90,7 +108,7 @@ static partial class BBDownTAria2c
     private static partial Regex StatusPattern();
 
     internal static List<string> BuildDownloadArguments(string url, string path, string extraArgs,
-        bool? international = null)
+        bool? international = null, long? size = null)
     {
         var intl = international ?? BBDownT.Core.Config.COOKIE_IS_INTL;
         List<string> args = ["--auto-file-renaming=false", "--download-result=hide", "--allow-overwrite=true",
@@ -99,7 +117,8 @@ static partial class BBDownTAria2c
         if (referer is not null) args.Add($"--header=Referer: {referer}");
         args.Add("--header=User-Agent: Mozilla/5.0");
         args.AddRange(SplitArguments(extraArgs ?? ""));
-        args.AddRange([url, "-d", Path.GetDirectoryName(path) ?? "", "-o", Path.GetFileName(path)]);
+        var directory = Path.GetDirectoryName(path) ?? "";
+        args.AddRange(size is null ? [url, "-d", directory, "-o", Path.GetFileName(path)] : ["-M", "-", "-d", directory]);
         return args;
     }
 

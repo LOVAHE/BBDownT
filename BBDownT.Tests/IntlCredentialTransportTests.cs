@@ -158,7 +158,7 @@ public class IntlCredentialTransportTests
             Assert.Equal(SignedUrl, request.RequestUri!.OriginalString);
             Assert.False(request.Headers.Contains("Cookie"));
             Assert.Equal("https://www.bilibili.tv/", Assert.Single(request.Headers.GetValues("Referer")));
-            Assert.Null(request.Headers.Range);
+            Assert.Equal("bytes=0-0", request.Headers.Range!.ToString());
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[42]) };
         }));
 

@@ -289,7 +289,7 @@ public class ResumePersistenceIntegrationTests
             Assert.Equal(newUrl, request.RequestUri!.OriginalString);
             var range = Assert.Single(request.Headers.Range!.Ranges);
             Assert.Equal(0L, range.From);
-            Assert.Null(range.To);
+            Assert.Equal(current.Length - 1, range.To);
             Assert.Null(request.Headers.IfRange);
         });
         using var client = new HttpClient(source);
@@ -605,8 +605,8 @@ public class ResumePersistenceIntegrationTests
         internal ConcurrentQueue<long> Starts { get; } = new();
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            var range = request.Headers.Range?.Ranges.Single();
-            if (range is null)
+            var range = request.Headers.Range!.Ranges.Single();
+            if (request.IsSizeProbe())
             {
                 var probe = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) };
                 probe.Content.Headers.ContentLength = bytes.Length;
@@ -645,7 +645,7 @@ public class ResumePersistenceIntegrationTests
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             HttpContent content;
-            if (request.Headers.Range is null)
+            if (request.IsSizeProbe())
             {
                 Probes++;
                 content = new ByteArrayContent([]);

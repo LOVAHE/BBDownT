@@ -37,14 +37,23 @@ internal sealed record DownloadResumeValidator(string? EntityTag, DateTimeOffset
     }
 
     internal bool Matches(DownloadResumeValidator other)
-        => !string.IsNullOrEmpty(EntityTag) ? EntityTag == other.EntityTag
+        => !string.IsNullOrEmpty(EntityTag) ? SameTag(EntityTag, other.EntityTag)
             : string.IsNullOrEmpty(other.EntityTag) && LastModified is not null && LastModified == other.LastModified;
 
     internal bool SameVersionAs(DownloadResumeValidator other)
         => this == other || (HasStrongEntityTag && other.HasStrongEntityTag && Matches(other));
 
     internal bool KnownChanged(DownloadResumeValidator other)
-        => !string.IsNullOrEmpty(EntityTag) && !string.IsNullOrEmpty(other.EntityTag) ? EntityTag != other.EntityTag
+        => !string.IsNullOrEmpty(EntityTag) && !string.IsNullOrEmpty(other.EntityTag) ? !SameTag(EntityTag, other.EntityTag)
             : string.IsNullOrEmpty(EntityTag) && string.IsNullOrEmpty(other.EntityTag)
                 && LastModified is not null && other.LastModified is not null && LastModified != other.LastModified;
+
+    internal bool DiffersOnlyInCase(DownloadResumeValidator other)
+        => EntityTag != other.EntityTag && SameTag(EntityTag, other.EntityTag);
+
+    private static bool SameTag(string? left, string? right)
+        => left == right || (IsMd5(left) && string.Equals(left, right, StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsMd5(string? tag)
+        => tag is { Length: 34 } && tag[0] == '"' && tag[^1] == '"' && tag[1..^1].All(Uri.IsHexDigit);
 }

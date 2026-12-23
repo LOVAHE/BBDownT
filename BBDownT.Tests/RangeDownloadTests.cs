@@ -24,6 +24,24 @@ public class RangeDownloadTests
         }
     }
 
+    [Theory]
+    [InlineData(500_000, 1)]
+    [InlineData(10L * 1024 * 1024, 10)]
+    [InlineData(29L * 1024 * 1024 + 1, 16)]
+    [InlineData(16 * BBDownTDownloadUtil.DefaultClipSize, 16)]
+    [InlineData(100 * BBDownTDownloadUtil.DefaultClipSize, 100)]
+    public void SmallFilesAreSplitForEveryConnection(long fileSize, int expectedCount)
+    {
+        var size = BBDownTDownloadUtil.FitClipSize(fileSize, BBDownTDownloadUtil.DefaultClipSize);
+
+        Assert.InRange(size, 1, BBDownTDownloadUtil.DefaultClipSize);
+        Assert.Equal(expectedCount, BBDownTDownloadUtil.GetAllClips(fileSize, size).Count);
+    }
+
+    [Fact]
+    public void ConfiguredClipSizeStaysTheUpperLimit() =>
+        Assert.Equal(4, BBDownTDownloadUtil.FitClipSize(100, 4));
+
     [Fact]
     public async Task DeleteStaleClipFiles_RemovesOnlyGeneratedClipsForDestination()
     {
