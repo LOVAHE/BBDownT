@@ -502,6 +502,7 @@ Options:
   -M, --multi-file-pattern <multi-file-pattern>                Custom file name for multi-part videos, using built-in variables:
   
                                                                Default: <videoTitle>/[P<pageNumberWithZero:2>]<pageTitle>
+  --mtime                                                      Set the modification time of saved files to the video's publish time
   -p, --select-page <select-page>                              Select parts or a range of parts: (-p 8, -p 1,2, -p 3-5, -p ALL, -p LAST or -p 3,5,LATEST)
   --language <language>                                        Audio language code for muxing, e.g. chi, jpn
   --audio-language <audio-language>                            Pick a dubbing language by its exact code from -info; default WEB/DASH mode only; adds a language suffix to output files

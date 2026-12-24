@@ -502,6 +502,7 @@ Options:
   -M, --multi-file-pattern <multi-file-pattern>                使用内置变量自定义多P存储文件名:
   
                                                                默认为: <videoTitle>/[P<pageNumberWithZero:2>]<pageTitle>
+  --mtime                                                      将文件的修改时间设为视频发布时间
   -p, --select-page <select-page>                              选择指定分p或分p范围: (-p 8 或 -p 1,2 或 -p 3-5 或 -p ALL 或 -p LAST 或 -p 3,5,LATEST)
   --language <language>                                        设置混流的音频语言(代码), 如chi, jpn等
   --audio-language <audio-language>                            选择配音语言，精确匹配 -info 列出的代码；仅默认WEB/DASH模式，输出文件附加语言后缀
