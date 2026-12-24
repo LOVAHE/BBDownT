@@ -9,6 +9,17 @@ namespace BBDownT.Tests;
 public class ParserOrchestrationTests
 {
     [Theory]
+    [InlineData("<script>window.__playinfo__={\"code\":0}</script>", "{\"code\":0}")]
+    [InlineData("<html></html>", "{\"code\":-10403,\"message\":\"大会员专享限制\"}")]
+    public async Task PremiumEpisode_KeepsTheApiErrorWhenThePageHasNoPlaybackData(string page, string expected)
+    {
+        var responses = new Queue<string>(["{\"code\":-10403,\"message\":\"大会员专享限制\"}", page]);
+
+        Assert.Equal(expected, await Parser.GetPlayJsonAsync("", "ep:1", "2", "3", "1", false, false, false,
+            fetchWeb: _ => Task.FromResult(responses.Dequeue())));
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task DashPreviewStatus_SurvivesTheQualityRefetch(bool initialPreview)

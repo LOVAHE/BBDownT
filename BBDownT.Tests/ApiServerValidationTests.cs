@@ -152,6 +152,7 @@ public class ApiServerValidationTests
     [Theory]
     [InlineData("https://www.bilibili.com/video/BV1xx411c7mD", true)]
     [InlineData("https://b23.tv/share", true)]
+    [InlineData("https://bili2233.cn/share", true)]
     [InlineData("https://www.bilibili.tv/en/play/1034193", true)]
     [InlineData("ep123", true)]
     [InlineData("http://127.0.0.1:8080/admin", false)]

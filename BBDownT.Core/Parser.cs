@@ -118,7 +118,7 @@ public static partial class Parser
             Log(T("此视频需要大会员，您大概率需要登录一个有大会员的账号才可以下载，尝试从网页源码解析", "This video requires premium; you will most likely need to log in with a premium account. Trying the web page source..."));
             string webUrl = "https://www.bilibili.com/bangumi/play/ep" + epId;
             string webSource = await fetch(webUrl);
-            webJson = PlayerJsonRegex().Match(webSource).Groups[1].Value;
+            if (PlayerJsonRegex().Match(webSource) is { Success: true } player) webJson = player.Groups[1].Value;
         }
         return webJson;
     }

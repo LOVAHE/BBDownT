@@ -2,6 +2,7 @@
 using BBDownT.Core.Util;
 using System.Text.Json;
 using static BBDownT.Core.Entity.Entity;
+using static BBDownT.Core.Logger;
 using static BBDownT.Core.Util.HTTPUtil;
 using static BBDownT.Core.UiText;
 
@@ -69,6 +70,13 @@ public class FavListFetcher : IFetcher
         {
             //只处理未失效视频
             if (m.GetProperty("attr").GetInt32() != 0) continue;
+            if (!m.TryGetProperty("ugc", out var ugc) || ugc.ValueKind != JsonValueKind.Object)
+            {
+                var skipped = m.GetProperty("title").ToString();
+                if (m.TryGetProperty("type", out var type) && type.GetInt32() == 24)
+                    LogWarn(T($"收藏夹中的番剧暂不支持，已跳过：{skipped}", $"Bangumi in favorites isn't supported yet, skipped: {skipped}"));
+                continue;
+            }
 
             var pageCount = m.GetProperty("page").GetInt32();
             if (pageCount > 1)
@@ -93,7 +101,7 @@ public class FavListFetcher : IFetcher
             {
                 Page p = new(index,
                     m.GetProperty("id").ToString(),
-                    m.GetProperty("ugc").GetProperty("first_cid").ToString(),
+                    ugc.GetProperty("first_cid").ToString(),
                     "", //epid
                     m.GetProperty("title").ToString(),
                     m.GetProperty("duration").GetInt32(),

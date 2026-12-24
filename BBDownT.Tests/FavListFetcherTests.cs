@@ -96,6 +96,30 @@ public class FavListFetcherTests
     }
 
     [Fact]
+    public async Task BangumiEntry_IsSkippedWithANoticeAndKeepsTheVideosAroundIt()
+    {
+        var bangumi = Media(9);
+        bangumi["type"] = 24;
+        bangumi["ugc"] = null;
+        var console = Console.Out;
+        using var output = new StringWriter();
+        Console.SetOut(output);
+        try
+        {
+            var result = await FavListFetcher.FetchAsync("favId:42:7", _ => Task.FromResult(Response(3, Media(1), bangumi, Media(3))),
+                _ => throw new InvalidOperationException("No video expansion expected"));
+
+            Assert.Equal(["1", "3"], result.PagesInfo.Select(page => page.aid));
+        }
+        finally
+        {
+            Console.SetOut(console);
+        }
+
+        Assert.Contains("收藏夹中的番剧暂不支持，已跳过：Video 9", output.ToString());
+    }
+
+    [Fact]
     public async Task LaterPageFailure_DoesNotStartVideoExpansion()
     {
         var requests = 0;

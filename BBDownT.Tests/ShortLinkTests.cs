@@ -38,6 +38,7 @@ public class ShortLinkTests
     [Theory]
     [InlineData("http://www.b23.tv/share")]
     [InlineData("HTTPS://B23.TV/share")]
+    [InlineData("https://bili2233.cn/share")]
     public async Task DomesticShortLinks_PreserveBvConversionAndCopyrightProbe(string input)
     {
         const long aid = 170001;

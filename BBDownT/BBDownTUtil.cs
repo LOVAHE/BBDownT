@@ -241,9 +241,9 @@ static partial class BBDownTUtil
         => Uri.TryCreate(input, UriKind.Absolute, out var uri)
             && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
             && uri.UserInfo.Length == 0
-            && uri.Host.ToLowerInvariant() is "b23.tv" or "www.b23.tv" or "bili.im" or "www.bili.im";
+            && uri.Host.ToLowerInvariant() is "b23.tv" or "www.b23.tv" or "bili.im" or "www.bili.im" or "bili2233.cn";
 
-    private static readonly string[] BilibiliWebDomains = ["bilibili.com", "bilibili.tv", "biliintl.com", "b23.tv", "bili.im"];
+    private static readonly string[] BilibiliWebDomains = ["bilibili.com", "bilibili.tv", "biliintl.com", "b23.tv", "bili.im", "bili2233.cn"];
 
     internal static bool IsBilibiliUrl(string input)
         => Uri.TryCreate(input, UriKind.Absolute, out var uri)
