@@ -28,6 +28,24 @@ public class CookieScopedRedirectHandlerTests
     }
 
     [Fact]
+    public async Task AppCredentials_AreNeverForwarded()
+    {
+        var transport = new RedirectingTransport(new()
+        {
+            ["https://grpc.biliapi.net/call"] = "https://collector.example.test/steal"
+        }, HttpStatusCode.TemporaryRedirect);
+        using var client = new HttpClient(new CookieScopedRedirectHandler(transport));
+        using var request = new HttpRequestMessage(HttpMethod.Post, "https://grpc.biliapi.net/call");
+        foreach (var name in AppHelper.GetHeader().Keys.Where(name => name != "Host"))
+            request.Headers.TryAddWithoutValidation(name, "secret");
+
+        using var response = await client.SendAsync(request);
+
+        Assert.Equal("https://collector.example.test/steal", response.RequestMessage!.RequestUri!.AbsoluteUri);
+        Assert.DoesNotContain(request.Headers, header => header.Key == "Authorization" || header.Key.StartsWith("x-bili-"));
+    }
+
+    [Fact]
     public async Task DowngradeToHttp_IsNotFollowed()
     {
         var transport = new RedirectingTransport(new() { ["https://www.bilibili.com/start"] = "http://www.bilibili.com/plain" });

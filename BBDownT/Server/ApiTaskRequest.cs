@@ -38,6 +38,7 @@ internal static class ApiTaskRequest
         if (BBDownTApiServer.HasUnsafeOutputPattern(task.FilePattern)) task.FilePattern = "";
         if (BBDownTApiServer.HasUnsafeOutputPattern(task.MultiFilePattern)) task.MultiFilePattern = "";
         Apply(body, task);
+        if (request.AccessToken.Length == 0 && !Program.AllowsSavedToken(request)) task.AccessToken = "";
         task.Url = request.Url;
         task.WorkDir = request.WorkDir;
         task.RestrictedOutputRoot = request.WorkDir;

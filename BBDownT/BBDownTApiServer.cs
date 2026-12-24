@@ -149,7 +149,11 @@ public class BBDownTApiServer
         ConfigureApiTokens(configuredApiTokens);
         _ = Task.Run(ProcessPendingTasksAsync);
         app.Lifetime.ApplicationStopping.Register(() => _ = taskQueue.StopAsync());
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => taskQueue.StopAsync().Wait(ExitTimeout);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+        {
+            taskQueue.StopAsync().Wait(ExitTimeout);
+            ChildProcesses.KillAll();
+        };
         app.Run(url);
     }
 
@@ -391,6 +395,7 @@ public class BBDownTApiServer
 
         if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
         {
+            if (EmbeddedIPv4(address) is { } embedded) return IsPrivateOrReservedAddress(embedded);
             return address.IsIPv6UniqueLocal
                 || address.IsIPv6LinkLocal
                 || address.IsIPv6SiteLocal
@@ -406,6 +411,14 @@ public class BBDownTApiServer
             || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
             || (bytes[0] == 192 && bytes[1] == 168)
             || bytes[0] >= 224;
+    }
+
+    private static IPAddress? EmbeddedIPv4(IPAddress address)
+    {
+        var bytes = address.GetAddressBytes();
+        if (bytes.AsSpan().StartsWith((ReadOnlySpan<byte>)[0, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0]))
+            return new IPAddress(bytes.AsSpan(12, 4));
+        return bytes[0] == 0x20 && bytes[1] == 0x02 ? new IPAddress(bytes.AsSpan(2, 4)) : null;
     }
 
     private static string GenerateApiToken()

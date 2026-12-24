@@ -9,6 +9,7 @@ using static BBDownT.Core.Util.SubUtil;
 using static BBDownT.Core.Logger;
 using System.IO;
 using BBDownT.Core;
+using BBDownT.Server;
 using AudioMaterial = BBDownT.Core.Entity.Entity.AudioMaterial;
 using static BBDownT.Core.UiText;
 
@@ -48,7 +49,7 @@ static partial class BBDownTMuxer
                 Log(output.Data);
         };
         p.StartInfo.StandardErrorEncoding = Encoding.UTF8;
-        p.Start();
+        using var running = ChildProcesses.Start(p);
         p.StandardInput.Close();
         p.BeginErrorReadLine();
         p.WaitForExit();
@@ -101,7 +102,8 @@ static partial class BBDownTMuxer
         }
         if (!string.IsNullOrEmpty(audioPath))
         {
-            args.AddRange(["-add", $"{audioPath}:lang={(lang == "" ? "und" : lang)}"]);
+            var language = string.Concat(lang.TakeWhile(letter => char.IsAsciiLetterOrDigit(letter) || letter is '-' or '_'));
+            args.AddRange(["-add", $"{audioPath}:lang={(language == "" ? "und" : language)}"]);
             nowId++;
             if (audioMaterial.Any()) args.AddRange(["-udta", $"{nowId}:type=name:str={T("原音频", "Original audio")}"]);
         }
@@ -243,7 +245,7 @@ static partial class BBDownTMuxer
             p.StartInfo.UseShellExecute = false;
             p.StartInfo.RedirectStandardOutput = true;
             p.StartInfo.RedirectStandardError = true;
-            p.Start();
+            using var running = ChildProcesses.Start(p);
             var errors = p.StandardError.ReadToEndAsync();
             var output = p.StandardOutput.ReadToEnd();
             p.WaitForExit();

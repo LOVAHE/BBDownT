@@ -108,6 +108,19 @@ public class ResumeStreamTests
         Assert.Equal(new[] { (2L, false) }, saved);
     }
 
+    [Fact]
+    public async Task SlowDownload_SavesProgressBeforeTheChunkIsComplete()
+    {
+        using var local = new MemoryStream();
+        using var remote = new SlowStartStream([1, 2]);
+        var saved = new List<(long Length, bool Complete)>();
+
+        await BBDownTDownloadUtil.CopyVerifiedRangeAsync(local, remote, 0, false, 2,
+            (length, _, complete) => { saved.Add((length, complete)); return Task.CompletedTask; });
+
+        Assert.Equal([(1L, false), (2L, true)], saved);
+    }
+
     private static DownloadResumeState State(long length, string digest, bool complete)
         => new("track", "source", 0, 7, 8, complete, length, digest, new("\"v1\"", null));
     private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
@@ -123,6 +136,15 @@ public class ResumeStreamTests
             var read = Read(buffer.Span[..Math.Min(buffer.Length, limit - (int)Position)]);
             BytesRead += read;
             return ValueTask.FromResult(read);
+        }
+    }
+
+    private sealed class SlowStartStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (Position == 0) await Task.Delay(1100, cancellationToken);
+            return Read(buffer.Span[..Math.Min(1, buffer.Length)]);
         }
     }
 

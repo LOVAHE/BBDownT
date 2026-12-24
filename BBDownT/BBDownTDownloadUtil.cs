@@ -235,6 +235,7 @@ internal static class BBDownTDownloadUtil
         onTransferProgress?.Invoke(new(retainedProgress, 0, verificationLength > 0, 0, verificationLength));
         var received = 0L;
         var savedAt = position;
+        var savedTime = Environment.TickCount64;
         async Task SaveAsync(bool complete)
         {
             // A strong validator lets the next request start after the verified
@@ -245,6 +246,7 @@ internal static class BBDownTDownloadUtil
             await local.FlushAsync();
             await checkpoint(position, Convert.ToHexString(hash.GetCurrentHash()), complete);
             savedAt = position;
+            savedTime = Environment.TickCount64;
         }
         try
         {
@@ -278,7 +280,7 @@ internal static class BBDownTDownloadUtil
                 received += read;
                 onTransferProgress?.Invoke(new(!replaced ? Math.Max(position, retainedProgress) : position, read,
                     !replaced && position < retainedProgress, Math.Min(verificationLength, position - appendLength), verificationLength));
-                if (position - savedAt >= 4 * 1024 * 1024) await SaveAsync(false);
+                if (position - savedAt >= 4 * 1024 * 1024 || Environment.TickCount64 - savedTime >= 1000) await SaveAsync(false);
             }
             if (responseLength is not null && received != responseLength)
                 throw new DownloadInterruptedException(T("下载响应提前结束，已保留已验证的数据", "The download response ended early; verified data kept"),

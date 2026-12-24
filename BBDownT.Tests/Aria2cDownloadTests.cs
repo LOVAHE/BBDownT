@@ -56,6 +56,18 @@ public class Aria2cDownloadTests
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData(4096L)]
+    public void Defaults_IgnoreDownloadListsAndStopWithThisProcess_BeforeExtraArguments(long? size)
+    {
+        var args = BBDownTAria2c.BuildDownloadArguments("https://upos.example.test/v.m4s", "/in-memory/v.mp4",
+            "--max-tries=2", international: false, size: size);
+
+        string[] expected = ["--follow-metalink=false", "--follow-torrent=false", $"--stop-with-process={Environment.ProcessId}"];
+        Assert.Equal(expected, args.TakeWhile(argument => argument != "--max-tries=2").Intersect(expected));
+    }
+
+    [Theory]
     [InlineData(22, new long[] { 0, 4096 })]
     [InlineData(7, new long[] { 0 })]
     public async Task RefusedWholeFileRequests_AreRetriedWithTheFileSize(int firstExitCode, long[] expectedSizes)

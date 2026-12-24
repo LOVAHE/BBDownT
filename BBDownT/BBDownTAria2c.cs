@@ -7,6 +7,7 @@ using System.Security;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
+using BBDownT.Server;
 using static BBDownT.Core.UiText;
 
 namespace BBDownT;
@@ -23,16 +24,21 @@ static partial class BBDownTAria2c
         p.StartInfo.RedirectStandardOutput = false;
         p.StartInfo.FileName = command;
         foreach (var arg in args) p.StartInfo.ArgumentList.Add(arg);
-        await StartAsync(p, input);
+        using var running = Start(p, input is not null);
+        await WriteInputAsync(p, input);
         await p.WaitForExitAsync();
         return p.ExitCode;
     }
 
-    private static async Task StartAsync(Process process, string? input)
+    private static IDisposable Start(Process process, bool hasInput)
     {
-        process.StartInfo.RedirectStandardInput = input is not null;
-        if (input is not null) process.StartInfo.StandardInputEncoding = new UTF8Encoding(false);
-        process.Start();
+        process.StartInfo.RedirectStandardInput = hasInput;
+        if (hasInput) process.StartInfo.StandardInputEncoding = new UTF8Encoding(false);
+        return ChildProcesses.Start(process);
+    }
+
+    private static async Task WriteInputAsync(Process process, string? input)
+    {
         if (input is null) return;
         await process.StandardInput.WriteAsync(input);
         process.StandardInput.Close();
@@ -55,7 +61,8 @@ static partial class BBDownTAria2c
         p.StartInfo.RedirectStandardError = true;
         p.StartInfo.FileName = ARIA2C;
         foreach (var arg in BuildDownloadArguments(url, path, "--summary-interval=1 " + extraArgs, size: size)) p.StartInfo.ArgumentList.Add(arg);
-        await StartAsync(p, BuildMetalink(url, path, size));
+        using var running = Start(p, size is not null);
+        await WriteInputAsync(p, BuildMetalink(url, path, size));
         var errors = p.StandardError.ReadToEndAsync();
         string? reason = null;
         while (await p.StandardOutput.ReadLineAsync() is { } line)
@@ -109,7 +116,8 @@ static partial class BBDownTAria2c
     {
         var intl = international ?? BBDownT.Core.Config.COOKIE_IS_INTL;
         List<string> args = ["--auto-file-renaming=false", "--download-result=hide", "--allow-overwrite=true",
-            "--console-log-level=warn", "-x16", "-s16", "-j16", "-k5M"];
+            "--console-log-level=warn", "--follow-metalink=false", "--follow-torrent=false",
+            $"--stop-with-process={Environment.ProcessId}", "-x16", "-s16", "-j16", "-k5M"];
         var referer = MediaRequestPolicy.GetReferer(url, intl);
         if (referer is not null) args.Add($"--header=Referer: {referer}");
         args.Add("--header=User-Agent: Mozilla/5.0");

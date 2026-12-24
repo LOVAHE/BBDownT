@@ -1,6 +1,8 @@
 using BBDownT.Core;
 using BBDownT.Core.Entity;
 using System.CommandLine;
+using System.Text.Json;
+using BBDownT.Server;
 using static BBDownT.Core.Entity.Entity;
 
 namespace BBDownT.Tests;
@@ -43,6 +45,38 @@ public class OptionBehaviorTests
         {
             (Config.COOKIE, Config.COOKIE_IS_INTL) = (cookie, isIntl);
         }
+    }
+
+    [Theory]
+    [InlineData("api.snm0516.aisee.tv", true)]
+    [InlineData("tv.allowed.test", true)]
+    [InlineData("https://TV.allowed.test:8443", true)]
+    [InlineData("tv.example.test", false)]
+    [InlineData("allowed.test.example.test", false)]
+    [InlineData("", false)]
+    public void SavedToken_IsOnlyUsedWithHostsTheServerOperatorAllows(string tvHost, bool allowed)
+    {
+        using var state = new WorkStateScope();
+        Config.COOKIE_ALLOWED_DOMAINS = ["allowed.test"];
+
+        Assert.Equal(allowed, Program.AllowsSavedToken(new ServeRequestOptions { TvHost = tvHost }));
+        Assert.True(Program.AllowsSavedToken(new MyOption { TvHost = tvHost }));
+    }
+
+    [Theory]
+    [InlineData("""{"url":"BV1xx411c7mD"}""", "operator")]
+    [InlineData("""{"url":"BV1xx411c7mD","tvHost":"tv.example.test"}""", "")]
+    [InlineData("""{"url":"BV1xx411c7mD","tvHost":"tv.example.test","accessToken":"own"}""", "own")]
+    public void ConfiguredToken_IsNotSentToAHostChosenByTheRequest(string body, string token)
+    {
+        using var state = new WorkStateScope();
+        using var json = JsonDocument.Parse(body);
+        Config.COOKIE_ALLOWED_DOMAINS = ["bilibili.com"];
+
+        var task = ApiTaskRequest.Create(json.RootElement.EnumerateObject().ToDictionary(field => field.Name, field => field.Value),
+            new ServeRequestOptions { AccessToken = "operator" }, _ => null);
+
+        Assert.Equal(token, task.AccessToken);
     }
 
     [Fact]

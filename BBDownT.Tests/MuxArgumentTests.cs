@@ -68,6 +68,19 @@ public class MuxArgumentTests
         Assert.True(ContainsPair(args, "-udta", "4:type=name:str=中配"));
     }
 
+    [Theory]
+    [InlineData("", "und")]
+    [InlineData("zh-Hans_1", "zh-Hans_1")]
+    [InlineData("und:name=x", "und")]
+    [InlineData(":fmt=x", "und")]
+    [InlineData("中文", "und")]
+    public void Mp4box_LanguageCannotAddImportOptions(string language, string expected)
+    {
+        var args = BBDownTMuxer.Mp4boxArgs("video.mp4", "audio.m4a", [], "out.mp4", language, null, false, null, "itags");
+
+        Assert.True(ContainsPair(args, "-add", $"audio.m4a:lang={expected}"));
+    }
+
     [Fact]
     public void Mp4box_SimplyMuxKeepsOnlyTheCover()
     {

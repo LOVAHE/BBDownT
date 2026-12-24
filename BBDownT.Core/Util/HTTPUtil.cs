@@ -135,8 +135,10 @@ public static class HTTPUtil
         var host = uri.Host;
         if (Config.COOKIE_IS_INTL && !IsIntlCookieDestination(uri))
             return false;
-        return Config.COOKIE_ALLOWED_DOMAINS.Any(domain => IsDomain(host, domain));
+        return IsAllowedHost(host);
     }
+
+    internal static bool IsAllowedHost(string host) => Config.COOKIE_ALLOWED_DOMAINS.Any(domain => IsDomain(host, domain));
 
     private static bool IsIntlCookieDestination(Uri uri)
     {

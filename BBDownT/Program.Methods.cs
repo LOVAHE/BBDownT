@@ -216,8 +216,11 @@ internal partial class Program
             LogDebug(T("文件路径：{0}", "File path: {0}"), webCookieFilePath);
             Config.COOKIE = loaded.Cookie;
         }
-        if (!myOption.UseIntlApi && myOption.UseTvApi) LoadTokenFile(LoginFiles.Default, "BBDownTTV.data");
-        if (!myOption.UseIntlApi && myOption.UseAppApi) LoadTokenFile(LoginFiles.Default, "BBDownTApp.data");
+        if (!myOption.UseIntlApi && AllowsSavedToken(myOption))
+        {
+            if (myOption.UseTvApi) LoadTokenFile(LoginFiles.Default, "BBDownTTV.data");
+            if (myOption.UseAppApi) LoadTokenFile(LoginFiles.Default, "BBDownTApp.data");
+        }
 
         if (!string.IsNullOrEmpty(Config.COOKIE))
         {
@@ -225,6 +228,18 @@ internal partial class Program
         }
 
         return webCookieFilePath;
+    }
+
+    internal static bool AllowsSavedToken(MyOption option)
+    {
+        if (option is not ServeRequestOptions) return true;
+        var standard = new MyOption();
+        return IsTrusted(option.Host, standard.Host) && IsTrusted(option.EpHost, standard.EpHost)
+            && IsTrusted(option.TvHost, standard.TvHost);
+
+        static bool IsTrusted(string? host, string standard)
+            => string.Equals(host?.Trim(), standard, StringComparison.OrdinalIgnoreCase)
+                || (host is not null && NormalizeCookieAllowedDomain(host) is { } name && HTTPUtil.IsAllowedHost(name));
     }
 
     internal static void LoadTokenFile(LoginFiles files, string fileName)

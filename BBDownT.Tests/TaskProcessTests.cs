@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.Versioning;
 using BBDownT.Server;
 
 namespace BBDownT.Tests;
@@ -29,6 +31,37 @@ public class TaskProcessTests
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => holder.WaitAsync(Timeout));
         Assert.True((await next.WaitAsync(Timeout)).Succeeded);
+    }
+
+    [UnixNonRootFact]
+    [UnsupportedOSPlatform("windows")]
+    public async Task KillAll_EndsRunningToolsWithTheirChildrenAndLetsNoneStart()
+    {
+        using var files = new MediaTestDirectory();
+        var (downloader, muxer) = (files.FilePath("downloader"), files.FilePath("muxer"));
+        static string Script(string started) => $"sleep 300 & echo $! > '{started}.tmp'; mv '{started}.tmp' '{started}'; wait";
+        var tool = files.Write("ffmpeg", $"#!/bin/sh\n{Script(muxer)}\n");
+        File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        var previous = BBDownTMuxer.FFMPEG;
+        try
+        {
+            BBDownTMuxer.FFMPEG = tool;
+            var download = BBDownTAria2c.RunCommandCodeAsync("/bin/sh", ["-c", Script(downloader)]);
+            var mux = Task.Run(() => BBDownTMuxer.MuxAV(false, "video.mp4", "", [], files.FilePath("out.mp4")));
+            var children = await Task.WhenAll(ReadProcessIdAsync(downloader), ReadProcessIdAsync(muxer));
+
+            ChildProcesses.KillAll();
+
+            var exitCodes = await Task.WhenAll(download, mux).WaitAsync(Timeout);
+            Assert.Equal([137, 137], exitCodes);
+            foreach (var child in children) await WaitForExitAsync(child);
+            await Assert.ThrowsAsync<OperationCanceledException>(() => BBDownTAria2c.RunCommandCodeAsync("/bin/sh", ["-c", "exit"]));
+        }
+        finally
+        {
+            ChildProcesses.Closed = false;
+            BBDownTMuxer.FFMPEG = previous;
+        }
     }
 
     [Fact]
@@ -87,6 +120,25 @@ public class TaskProcessTests
         task.ReportProgress(0.5);
         task.ReportProgress(0.2);
         Assert.Equal(0.75, task.PartProgress);
+    }
+
+    private static async Task<int> ReadProcessIdAsync(string path)
+    {
+        using var timeout = new CancellationTokenSource(Timeout);
+        while (!File.Exists(path)) await Task.Delay(10, timeout.Token);
+        return int.Parse(await File.ReadAllTextAsync(path));
+    }
+
+    private static async Task WaitForExitAsync(int processId)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            await process.WaitForExitAsync().WaitAsync(Timeout);
+        }
+        catch (ArgumentException)
+        {
+        }
     }
 
     private static string Say(TaskMessage message) => $"printf '%s\\n' '{message.Write().TrimEnd('\n')}' >&2";

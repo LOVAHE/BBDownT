@@ -14,6 +14,9 @@ internal sealed class CookieScopedRedirectHandler(HttpMessageHandler innerHandle
             var status = response.StatusCode;
             response.Dispose();
             request.Headers.Authorization = null;
+            foreach (var name in request.Headers.Select(header => header.Key)
+                .Where(name => name.StartsWith("x-bili-", StringComparison.OrdinalIgnoreCase)).ToList())
+                request.Headers.Remove(name);
             if (request.Headers.Contains("Cookie") && !HTTPUtil.ShouldSendCookie(target.AbsoluteUri))
                 request.Headers.Remove("Cookie");
             if (ForcesGet(status, request.Method))
