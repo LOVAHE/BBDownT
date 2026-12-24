@@ -63,13 +63,6 @@ public class CommandLineInvokerTests
         { "--ep-host", "ep.example.test", nameof(MyOption.EpHost), "ep.example.test" },
         { "--tv-host", "tv.example.test", nameof(MyOption.TvHost), "tv.example.test" },
         { "--area", "hk", nameof(MyOption.Area), "hk" },
-        { "--aria2c-proxy", "http://127.0.0.1:1", nameof(MyOption.Aria2cProxy), "http://127.0.0.1:1" },
-        { "--only-hevc", null, nameof(MyOption.OnlyHevc), true },
-        { "--only-avc", null, nameof(MyOption.OnlyAvc), true },
-        { "--only-av1", null, nameof(MyOption.OnlyAv1), true },
-        { "--add-dfn-subfix", null, nameof(MyOption.AddDfnSubfix), true },
-        { "--no-padding-page-num", null, nameof(MyOption.NoPaddingPageNum), true },
-        { "--bandwith-ascending", null, nameof(MyOption.BandwithAscending), true },
         { "--debug", null, nameof(MyOption.Debug), true },
     };
 
@@ -103,5 +96,61 @@ public class CommandLineInvokerTests
         var covered = BoundOptions.Select(row => (string)row[0]).Order();
 
         Assert.Equal(registered, covered);
+    }
+
+    [Theory]
+    [InlineData("--aria2c-proxy")]
+    [InlineData("--only-hevc")]
+    [InlineData("-hevc")]
+    [InlineData("--only-avc")]
+    [InlineData("-avc")]
+    [InlineData("--only-av1")]
+    [InlineData("-av1")]
+    [InlineData("--add-dfn-subfix")]
+    [InlineData("--no-padding-page-num")]
+    [InlineData("--bandwith-ascending")]
+    public async Task RemovedOption_IsRejectedByName(string option)
+    {
+        var originalOutput = Console.Out;
+        var originalError = Console.Error;
+        var path = Path.GetTempFileName();
+        try
+        {
+            string[][] commandLines =
+            [
+                [option], [option, "BV1xx411c7mD"], ["BV1xx411c7mD", option], ["-p1", "BV1xx411c7mD", option],
+                ["serve", option]
+            ];
+            foreach (var args in commandLines)
+            {
+                using var error = new StringWriter();
+                Console.SetError(error);
+
+                Assert.Equal(1, await Program.InvokeCommandLineAsync(args,
+                    _ => throw new Exception("Must not run"), () => throw new Exception("Must not run")));
+                Assert.Contains($"'{option}'", error.ToString());
+            }
+
+            await File.WriteAllTextAsync(path, option + "\n");
+            using var output = new StringWriter();
+            Console.SetOut(output);
+            Assert.False(BBDownTConfigParser.HandleConfig(["BV1xx411c7mD", "--config-file", path],
+                CommandLineInvoker.GetRootCommand(_ => Task.CompletedTask)));
+            Assert.Contains($"无法识别的配置项 {option}", output.ToString());
+        }
+        finally
+        {
+            Console.SetOut(originalOutput);
+            Console.SetError(originalError);
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task UnknownOptionBeforeSubcommand_StillRunsTheSubcommand()
+    {
+        Assert.Equal(7, await Program.InvokeCommandLineAsync(["--unknown-option", "nodes"],
+            _ => throw new Exception("Must not run"), () => throw new Exception("Must not run"),
+            nodes: _ => Task.FromResult(7)));
     }
 }

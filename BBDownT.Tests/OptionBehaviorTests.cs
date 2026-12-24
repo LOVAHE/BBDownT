@@ -184,27 +184,6 @@ public class OptionBehaviorTests
         Assert.Equal("[P8].mp4", path);
     }
 
-    [Fact]
-    public void NoPaddingOption_RemovesTheFixedWidthFromTheDefaultTemplate()
-    {
-        var original = Program.MultiPageDefaultSavePath;
-        try
-        {
-            Program.MultiPageDefaultSavePath = "<videoTitle>/[P<pageNumberWithZero:2>]<pageTitle>";
-            Program.HandleDeprecatedOptions(new MyOption { NoPaddingPageNum = true });
-            var page = new Page(8, "2", "3", "", "part", 1, 0);
-
-            var path = Program.FormatSavePath(Program.MultiPageDefaultSavePath, "title", null, null,
-                page, 120, "WEB", 0);
-
-            Assert.Equal("title/[P8]part.mp4", path);
-        }
-        finally
-        {
-            Program.MultiPageDefaultSavePath = original;
-        }
-    }
-
     [Theory]
     [InlineData(true, "", "-e HEVC\n-q 1080P\n")]
     [InlineData(true, "", "--encoding-priority=HEVC\n--dfn-priority=1080P\n")]

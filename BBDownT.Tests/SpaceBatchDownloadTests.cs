@@ -152,8 +152,6 @@ public class SpaceBatchDownloadTests
         parent.WorkDir = "relative-original-directory";
         parent.UseTvApi = true;
         parent.Aria2cArgs = "normalized-proxy";
-        parent.Aria2cProxy = "legacy-proxy";
-        parent.AddDfnSubfix = true;
         var outputDirectory = Path.GetFullPath(Environment.CurrentDirectory);
         try
         {
@@ -167,8 +165,6 @@ public class SpaceBatchDownloadTests
                 Assert.Equal("2", child.SelectPage);
                 Assert.Equal(outputDirectory, child.WorkDir);
                 Assert.Equal("normalized-proxy", child.Aria2cArgs);
-                Assert.Equal("", child.Aria2cProxy);
-                Assert.False(child.AddDfnSubfix);
                 child.UseTvApi = false;
                 child.SelectPage = "ALL";
                 return Task.CompletedTask;

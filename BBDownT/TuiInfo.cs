@@ -116,7 +116,7 @@ internal static partial class TuiApp
     private static string Blank(string value) => string.IsNullOrWhiteSpace(value) ? "–" : value;
 
     private static Task<ParsedResult> LoadTracksAsync(ListContext context, Page page) =>
-        Spin(T("读取中", "Loading"), () => Quietly(() => Parser.ExtractTracksAsync(context.Aid, page.aid, page.cid, page.epid,
+        Spin(T("读取中", "Loading"), () => Quietly(() => Parser.ExtractTracksAsync(Program.MediaId(context.Aid, page), page.aid, page.cid, page.epid,
             context.Option.UseTvApi, context.Option.UseIntlApi, context.Option.UseAppApi, "", "", null, context.Info.IntlSeasonId)));
 
     private static Action InfoAction(ListContext context, Page page, bool isList, bool showPart, ParsedResult tracks,

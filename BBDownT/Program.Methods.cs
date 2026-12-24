@@ -21,61 +21,6 @@ namespace BBDownT;
 internal partial class Program
 {
     /// <summary>
-    /// 兼容旧版本命令行参数并给出警告
-    /// </summary>
-    /// <param name="myOption"></param>
-    internal static void HandleDeprecatedOptions(MyOption myOption)
-    {
-        if (myOption.AddDfnSubfix)
-        {
-            LogWarn(T("--add-dfn-subfix 已被弃用, 建议使用 --file-pattern/-F 或 --multi-file-pattern/-M 来自定义输出文件名格式", "--add-dfn-subfix is deprecated; use --file-pattern/-F or --multi-file-pattern/-M to customize output file names"));
-            if (string.IsNullOrEmpty(myOption.FilePattern) && string.IsNullOrEmpty(myOption.MultiFilePattern))
-            {
-                SinglePageDefaultSavePath += "[<dfn>]";
-                MultiPageDefaultSavePath += "[<dfn>]";
-                LogWarn(T($"已切换至 -F \"{SinglePageDefaultSavePath}\" -M \"{MultiPageDefaultSavePath}\"", $"Switched to -F \"{SinglePageDefaultSavePath}\" -M \"{MultiPageDefaultSavePath}\""));
-            }
-        }
-        if (myOption.Aria2cProxy != "")
-        {
-            LogWarn(T("--aria2c-proxy 已被弃用, 请使用 --aria2c-args 来设置aria2c代理, 本次执行已添加该代理", "--aria2c-proxy is deprecated; set the aria2c proxy with --aria2c-args. The proxy was added for this run"));
-            myOption.Aria2cArgs += $" --all-proxy=\"{myOption.Aria2cProxy}\"";
-        }
-        if (myOption.OnlyHevc)
-        {
-            LogWarn(T("--only-hevc/-hevc 已被弃用, 请使用 --encoding-priority 来设置编码优先级, 本次执行已将hevc设置为最高优先级", "--only-hevc/-hevc is deprecated; use --encoding-priority to set codec priority. HEVC gets top priority for this run"));
-            myOption.EncodingPriority = "hevc";
-        }
-        if (myOption.OnlyAvc)
-        {
-            LogWarn(T("--only-avc/-avc 已被弃用, 请使用 --encoding-priority 来设置编码优先级, 本次执行已将avc设置为最高优先级", "--only-avc/-avc is deprecated; use --encoding-priority to set codec priority. AVC gets top priority for this run"));
-            myOption.EncodingPriority = "avc";
-        }
-        if (myOption.OnlyAv1)
-        {
-            LogWarn(T("--only-av1/-av1 已被弃用, 请使用 --encoding-priority 来设置编码优先级, 本次执行已将av1设置为最高优先级", "--only-av1/-av1 is deprecated; use --encoding-priority to set codec priority. AV1 gets top priority for this run"));
-            myOption.EncodingPriority = "av1";
-        }
-        if (myOption.NoPaddingPageNum)
-        {
-            LogWarn(T("--no-padding-page-num 已被弃用, 建议使用 --file-pattern/-F 或 --multi-file-pattern/-M 来自定义输出文件名格式", "--no-padding-page-num is deprecated; use --file-pattern/-F or --multi-file-pattern/-M to customize output file names"));
-            if (string.IsNullOrEmpty(myOption.FilePattern) && string.IsNullOrEmpty(myOption.MultiFilePattern))
-            {
-                MultiPageDefaultSavePath = MultiPageDefaultSavePath
-                    .Replace("<pageNumberWithZero:2>", "<pageNumber>")
-                    .Replace("<pageNumberWithZero>", "<pageNumber>");
-                LogWarn(T($"已切换至 -M \"{MultiPageDefaultSavePath}\"", $"Switched to -M \"{MultiPageDefaultSavePath}\""));
-            }
-        }
-        if (myOption.BandwithAscending)
-        {
-            LogWarn(T("--bandwith-ascending 已被弃用, 建议使用 --video-ascending 与 --audio-ascending 来指定视频或音频是否升序, 本次执行已将视频与音频均设为升序", "--bandwith-ascending is deprecated; use --video-ascending and --audio-ascending instead. Both are sorted ascending for this run"));
-            myOption.VideoAscending = true;
-            myOption.AudioAscending = true;
-        }
-    }
-
-    /// <summary>
     /// 解析用户指定的编码优先级
     /// </summary>
     internal static Dictionary<string, byte> ParseEncodingPriority(MyOption myOption, out string firstEncoding)

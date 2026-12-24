@@ -65,7 +65,7 @@ public class ApiJsonContractTests
     public async Task RequestBinding_TreatsNullLikeAnOmittedOption()
     {
         using var body = Body("""
-            {"Url":"BV1xx411c7mD","AccessToken":null,"Cookie":null,"Aria2cProxy":null,"Host":null,
+            {"Url":"BV1xx411c7mD","AccessToken":null,"Cookie":null,"Aria2cArgs":null,"Host":null,
              "FilePattern":null,"DelayPerPage":null,"AudioLanguage":null,"CallBackWebHook":null}
             """);
 
@@ -74,7 +74,7 @@ public class ApiJsonContractTests
         Assert.NotNull(request);
         Assert.Equal("", request.AccessToken);
         Assert.Equal("", request.Cookie);
-        Assert.Equal("", request.Aria2cProxy);
+        Assert.Equal("", request.Aria2cArgs);
         Assert.Equal("api.bilibili.com", request.Host);
         Assert.Equal("", request.FilePattern);
         Assert.Equal("0", request.DelayPerPage);

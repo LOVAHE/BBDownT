@@ -218,7 +218,7 @@ internal static partial class TuiApp
             try
             {
                 if (basis is not null)
-                    tracks = await Spin(T("读取画质", "Loading qualities"), () => Quietly(() => Parser.ExtractTracksAsync(prepared.Aid, basis.aid, basis.cid,
+                    tracks = await Spin(T("读取画质", "Loading qualities"), () => Quietly(() => Parser.ExtractTracksAsync(Program.MediaId(prepared.Aid, basis), basis.aid, basis.cid,
                         basis.epid, option.UseTvApi, option.UseIntlApi, option.UseAppApi, "", "", null, info.IntlSeasonId)));
                 segments = await segmentLookup;
             }

@@ -80,7 +80,7 @@ internal static class VideoParser
         var page = info.PagesInfo.First(page => selected?.Contains(page.index.ToString()) ?? true);
         Program.ParseEncodingPriority(option, out var firstEncoding);
         var tracks = await AudioLanguageSelection.FetchAsync(option.AudioLanguage, language =>
-            Parser.ExtractTracksAsync(aid, page.aid, page.cid, page.epid, option.UseTvApi, option.UseIntlApi,
+            Parser.ExtractTracksAsync(Program.MediaId(aid, page), page.aid, page.cid, page.epid, option.UseTvApi, option.UseIntlApi,
                 option.UseAppApi, firstEncoding, "0", language, info.IntlSeasonId));
         if (tracks.VideoTracks.Count == 0 && tracks.AudioTracks.Count == 0)
             throw BilibiliApi.GetError(tracks.WebJsonString, T("获取播放地址", "Fetching playback URL"))

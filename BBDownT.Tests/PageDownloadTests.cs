@@ -11,6 +11,14 @@ namespace BBDownT.Tests;
 
 public class PageDownloadTests
 {
+    [Theory]
+    [InlineData("favId:1:2", "9", "ep:9")]
+    [InlineData("favId:1:2", "", "favId:1:2")]
+    [InlineData("cheese:9", "9", "cheese:9")]
+    [InlineData("1", "9", "1")]
+    public void OnlyEpisodesFromFavoritesReplaceTheRequestedId(string fetchedAid, string epid, string expected)
+        => Assert.Equal(expected, Program.MediaId(fetchedAid, new Page(1, "1", "2", epid, "Part", 1, 0)));
+
     [Fact]
     public async Task RefusedPlaybackRequest_KeepsTheChosenNode()
     {

@@ -25,8 +25,8 @@ namespace BBDownT;
 partial class Program
 {
     private static readonly string BACKUP_HOST = DownloadNodes.DefaultHost;
-    public static string SinglePageDefaultSavePath { get; set; } = "<videoTitle>";
-    public static string MultiPageDefaultSavePath { get; set; } = "<videoTitle>/[P<pageNumberWithZero:2>]<pageTitle>";
+    public const string SinglePageDefaultSavePath = "<videoTitle>";
+    public const string MultiPageDefaultSavePath = "<videoTitle>/[P<pageNumberWithZero:2>]<pageTitle>";
 
     public static readonly string APP_DIR = Path.GetDirectoryName(Environment.ProcessPath)!;
 
@@ -135,88 +135,7 @@ partial class Program
         var nodesCommand = new Command("nodes", T("列出下载节点并测速", "List the download nodes and test their speed"));
         nodesCommand.SetAction((_, token) => (nodes ?? NodeSpeedTest.PrintAsync)(token));
         rootCommand.Subcommands.Add(nodesCommand);
-        var serverUrlOpt = new Option<string>("--listen", "-l")
-        {
-            Description = T("服务器监听url", "URL for the server to listen on")
-        };
-        var serverTokenOpt = new Option<string>("--api-token")
-        {
-            Description = T("服务器API鉴权Token，多个Token用半角逗号分隔，未配置时会自动生成", "Server API tokens, comma-separated; generated automatically if not set")
-        };
-        var serverAllowAria2cArgsOpt = new Option<bool>("--server-allow-aria2c-args")
-        {
-            Description = T("允许服务器任务传入aria2c附加参数", "Allow server tasks to pass extra aria2c arguments")
-        };
-        var serverAllowCustomOutputOpt = new Option<bool>("--server-allow-custom-output")
-        {
-            Description = T("允许服务器任务自定义工作目录和绝对/上级输出路径", "Allow server tasks to set the working directory and absolute or parent output paths")
-        };
-        var serverAllowCustomNetworkHostsOpt = new Option<bool>("--server-allow-custom-network-hosts")
-        {
-            Description = T("允许服务器任务自定义解析和下载相关Host", "Allow server tasks to set custom API and download hosts")
-        };
-        var serverAllowPrivateCallbacksOpt = new Option<bool>("--server-allow-private-callbacks")
-        {
-            Description = T("允许服务器任务回调内网或本机地址", "Allow server task callbacks to private or local addresses")
-        };
-        var serverDownloadRootOpt = new Option<string>("--server-download-root")
-        {
-            Description = T("服务器下载根目录，默认使用当前工作目录", "Server download root (default: the current working directory)")
-        };
-        var serverMaxQueueOpt = new Option<int>("--server-max-queue")
-        {
-            Description = T("服务器任务队列最大长度，默认100", "Maximum server task queue length (default 100)")
-        };
-        var serverConcurrencyOpt = new Option<int>(ApiV2.ConcurrencyOption)
-        {
-            Description = T("并发任务数，默认 2", "Concurrent tasks (default 2)")
-        };
-        var serverMaxFinishedOpt = new Option<int>("--server-max-finished")
-        {
-            Description = T("服务器最多保留的已完成任务数，默认1000", "Maximum finished tasks the server keeps (default 1000)")
-        };
-        var serverFinishedRetentionHoursOpt = new Option<int>("--server-finished-retention-hours")
-        {
-            Description = T("服务器已完成任务保留小时数，默认24", "Hours the server keeps finished tasks (default 24)")
-        };
-        var allowInsecureTlsOpt = new Option<bool>("--allow-insecure-tls")
-        {
-            Description = T("允许忽略TLS证书错误", "Ignore TLS certificate errors")
-        };
-        var cookieAllowedDomainsOpt = new Option<string>("--cookie-allowed-domains")
-        {
-            Description = T("允许携带Cookie的域名列表，用逗号分隔", "Domains allowed to receive the cookie, comma-separated")
-        };
-        var maxGrpcMessageMbOpt = new Option<int>("--max-grpc-message-mb")
-        {
-            Description = T("gRPC响应最大解压大小(MiB)，默认64", "Maximum decompressed gRPC response size in MiB (default 64)")
-        };
-        serverTokenOpt.Recursive = true;
-        rootCommand.Options.Add(serverTokenOpt);
-        Command runAsServerCommand = new(
-                "serve",
-                T("以服务器模式运行", "Run in server mode"))
-            { serverUrlOpt, serverAllowAria2cArgsOpt, serverAllowCustomOutputOpt, serverAllowCustomNetworkHostsOpt, serverAllowPrivateCallbacksOpt, serverDownloadRootOpt, serverMaxQueueOpt, serverConcurrencyOpt, serverMaxFinishedOpt, serverFinishedRetentionHoursOpt, allowInsecureTlsOpt, cookieAllowedDomainsOpt, maxGrpcMessageMbOpt };
-        runAsServerCommand.SetAction(parseResult => StartServer(
-            parseResult.GetValue(serverUrlOpt),
-            parseResult.GetValue(serverTokenOpt),
-            parseResult.GetValue(serverAllowAria2cArgsOpt),
-            parseResult.GetValue(serverAllowCustomOutputOpt),
-            parseResult.GetValue(serverAllowCustomNetworkHostsOpt),
-            parseResult.GetValue(serverAllowPrivateCallbacksOpt),
-            parseResult.GetValue(serverDownloadRootOpt),
-            parseResult.GetValue(serverMaxQueueOpt),
-            parseResult.GetValue(serverConcurrencyOpt),
-            parseResult.GetValue(serverMaxFinishedOpt),
-            parseResult.GetValue(serverFinishedRetentionHoursOpt),
-            parseResult.GetValue(allowInsecureTlsOpt),
-            parseResult.GetValue(cookieAllowedDomainsOpt),
-            parseResult.GetValue(maxGrpcMessageMbOpt),
-            parseResult.GetValue(CommandLineInvoker.Debug),
-            Path.GetFullPath(parseResult.GetValue(CommandLineInvoker.ConfigFile)
-                ?? Path.Combine(APP_DIR, BBDownTConfigParser.ServerFileName)),
-            CommandLineInvoker.ReadTaskDefaults(parseResult, rootCommand)));
-        rootCommand.Subcommands.Add(runAsServerCommand);
+        AddServeCommand(rootCommand);
         rootCommand.Description = T("BBDownT是一个免费且便捷高效的哔哩哔哩下载/解析软件.", "BBDownT is a free, fast and easy Bilibili downloader.");
         rootCommand.TreatUnmatchedTokensAsErrors = true;
         rootCommand.Directives.Add(new DiagramDirective());
@@ -293,20 +212,20 @@ partial class Program
             return 1;
         }
 
-        //显式抛出异常
-        if (commandLineResult.Errors.Any())
-        {
-            Console.ForegroundColor = ConsoleColor.Red;
-            Console.Error.WriteLine(RedactSensitiveText(CommandLineLogSanitizer.SanitizeText(commandLineResult.Errors.First().Message)));
-            Console.ResetColor();
-            Console.Error.WriteLine(T($"请使用 BBDownT --help 查看帮助", "Run BBDownT --help for usage"));
-            return 1;
-        }
+        var unknownArgument = args.Contains("-hevc") ? "-hevc"
+            : commandLineResult.CommandResult.Command == rootCommand
+                ? commandLineResult.GetResult(CommandLineInvoker.Url)?.Tokens.FirstOrDefault(token => token.Value.StartsWith('-'))?.Value
+                : null;
+        var usageError = unknownArgument is null ? commandLineResult.Errors.FirstOrDefault()?.Message : null;
+        unknownArgument ??= commandLineResult.UnmatchedTokens.FirstOrDefault();
+        if (usageError is null && unknownArgument is not null)
+            usageError = $"Unrecognized command or argument '{unknownArgument}'.";
 
-        if (commandLineResult.UnmatchedTokens.Count > 0)
+        //显式抛出异常
+        if (usageError is not null)
         {
             Console.ForegroundColor = ConsoleColor.Red;
-            Console.Error.WriteLine(RedactSensitiveText(CommandLineLogSanitizer.SanitizeText($"Unrecognized command or argument '{commandLineResult.UnmatchedTokens[0]}'.")));
+            Console.Error.WriteLine(RedactSensitiveText(CommandLineLogSanitizer.SanitizeText(usageError)));
             Console.ResetColor();
             Console.Error.WriteLine(T($"请使用 BBDownT --help 查看帮助", "Run BBDownT --help for usage"));
             return 1;
@@ -385,51 +304,82 @@ partial class Program
         return DoWorkAsync(myOption);
     }
 
-    private static int StartServer(
-        string? listenUrl,
-        string? apiToken,
-        bool allowAria2cArgs,
-        bool allowCustomOutput,
-        bool allowCustomNetworkHosts,
-        bool allowPrivateCallbacks,
-        string? downloadRoot,
-        int maxQueueLength,
-        int concurrency,
-        int maxFinishedTasks,
-        int finishedRetentionHours,
-        bool allowInsecureTls,
-        string? cookieAllowedDomains,
-        int maxGrpcMessageMb,
-        bool debug,
-        string configFile,
-        ServeRequestOptions? taskDefaults)
+    private static void AddServeCommand(RootCommand rootCommand)
     {
-        if (taskDefaults is null) return 1;
-        Config.DEBUG_LOG = ServerDebug = debug;
-        var defaultListenUrl = "http://127.0.0.1:23333";
-        var actualListenUrl = string.IsNullOrEmpty(listenUrl) ? defaultListenUrl : listenUrl;
-        ApplyServeSecurityOptions(allowInsecureTls, cookieAllowedDomains, maxGrpcMessageMb);
-        var defaults = new BBDownTServerOptions();
-        var serverOptions = defaults with
+        var serveCommand = new Command("serve", T("以服务器模式运行", "Run in server mode"));
+        Option<T> Add<T>(string[] names, string description)
         {
-            AllowAria2cArgs = allowAria2cArgs,
-            AllowCustomOutput = allowCustomOutput,
-            AllowCustomNetworkHosts = allowCustomNetworkHosts,
-            AllowPrivateCallbacks = allowPrivateCallbacks,
-            DownloadRoot = string.IsNullOrWhiteSpace(downloadRoot) ? defaults.DownloadRoot : downloadRoot,
-            MaxQueueLength = maxQueueLength > 0 ? maxQueueLength : defaults.MaxQueueLength,
-            Concurrency = concurrency > 0 ? concurrency : defaults.Concurrency,
-            MaxFinishedTasks = maxFinishedTasks > 0 ? maxFinishedTasks : defaults.MaxFinishedTasks,
-            FinishedTaskRetentionSeconds = finishedRetentionHours > 0
-                ? finishedRetentionHours * 60L * 60L
-                : defaults.FinishedTaskRetentionSeconds,
-            ConfigFile = configFile
-        };
+            var option = CommandLineInvoker.Create<T>(names, description);
+            serveCommand.Options.Add(option);
+            return option;
+        }
+
+        var listenUrl = Add<string>(["--listen", "-l"], T("服务器监听url", "URL for the server to listen on"));
+        var allowAria2cArgs = Add<bool>(["--server-allow-aria2c-args"],
+            T("允许服务器任务传入aria2c附加参数", "Allow server tasks to pass extra aria2c arguments"));
+        var allowCustomOutput = Add<bool>(["--server-allow-custom-output"],
+            T("允许服务器任务自定义工作目录和绝对/上级输出路径", "Allow server tasks to set the working directory and absolute or parent output paths"));
+        var allowCustomNetworkHosts = Add<bool>(["--server-allow-custom-network-hosts"],
+            T("允许服务器任务自定义解析和下载相关Host", "Allow server tasks to set custom API and download hosts"));
+        var allowPrivateCallbacks = Add<bool>(["--server-allow-private-callbacks"],
+            T("允许服务器任务回调内网或本机地址", "Allow server task callbacks to private or local addresses"));
+        var downloadRoot = Add<string>(["--server-download-root"],
+            T("服务器下载根目录，默认使用当前工作目录", "Server download root (default: the current working directory)"));
+        var maxQueueLength = Add<int>(["--server-max-queue"],
+            T("服务器任务队列最大长度，默认100", "Maximum server task queue length (default 100)"));
+        var concurrency = Add<int>([ApiV2.ConcurrencyOption], T("并发任务数，默认 2", "Concurrent tasks (default 2)"));
+        var maxFinishedTasks = Add<int>(["--server-max-finished"],
+            T("服务器最多保留的已完成任务数，默认1000", "Maximum finished tasks the server keeps (default 1000)"));
+        var finishedRetentionHours = Add<int>(["--server-finished-retention-hours"],
+            T("服务器已完成任务保留小时数，默认24", "Hours the server keeps finished tasks (default 24)"));
+        var allowInsecureTls = Add<bool>(["--allow-insecure-tls"], T("允许忽略TLS证书错误", "Ignore TLS certificate errors"));
+        var cookieAllowedDomains = Add<string>(["--cookie-allowed-domains"],
+            T("允许携带Cookie的域名列表，用逗号分隔", "Domains allowed to receive the cookie, comma-separated"));
+        var maxGrpcMessageMb = Add<int>(["--max-grpc-message-mb"],
+            T("gRPC响应最大解压大小(MiB)，默认64", "Maximum decompressed gRPC response size in MiB (default 64)"));
+        var apiToken = CommandLineInvoker.Create<string>(["--api-token"],
+            T("服务器API鉴权Token，多个Token用半角逗号分隔，未配置时会自动生成", "Server API tokens, comma-separated; generated automatically if not set"));
+        apiToken.Recursive = true;
+        rootCommand.Options.Add(apiToken);
+
+        serveCommand.SetAction(parseResult =>
+        {
+            var defaults = new BBDownTServerOptions();
+            var root = parseResult.GetValue(downloadRoot);
+            var retentionHours = parseResult.GetValue(finishedRetentionHours);
+            int PositiveOr(Option<int> option, int fallback) => parseResult.GetValue(option) is > 0 and var value ? value : fallback;
+            var serverOptions = new BBDownTServerOptions
+            {
+                AllowAria2cArgs = parseResult.GetValue(allowAria2cArgs),
+                AllowCustomOutput = parseResult.GetValue(allowCustomOutput),
+                AllowCustomNetworkHosts = parseResult.GetValue(allowCustomNetworkHosts),
+                AllowPrivateCallbacks = parseResult.GetValue(allowPrivateCallbacks),
+                DownloadRoot = string.IsNullOrWhiteSpace(root) ? defaults.DownloadRoot : root,
+                MaxQueueLength = PositiveOr(maxQueueLength, defaults.MaxQueueLength),
+                Concurrency = PositiveOr(concurrency, defaults.Concurrency),
+                MaxFinishedTasks = PositiveOr(maxFinishedTasks, defaults.MaxFinishedTasks),
+                FinishedTaskRetentionSeconds = retentionHours > 0
+                    ? retentionHours * 60L * 60L
+                    : defaults.FinishedTaskRetentionSeconds,
+                ConfigFile = Path.GetFullPath(parseResult.GetValue(CommandLineInvoker.ConfigFile)
+                    ?? Path.Combine(APP_DIR, BBDownTConfigParser.ServerFileName))
+            };
+            if (CommandLineInvoker.ReadTaskDefaults(parseResult, rootCommand) is not { } taskDefaults) return 1;
+            Config.DEBUG_LOG = ServerDebug = parseResult.GetValue(CommandLineInvoker.Debug);
+            ApplyServeSecurityOptions(parseResult.GetValue(allowInsecureTls), parseResult.GetValue(cookieAllowedDomains),
+                parseResult.GetValue(maxGrpcMessageMb));
+            return StartServer(parseResult.GetValue(listenUrl), parseResult.GetValue(apiToken), serverOptions, taskDefaults);
+        });
+        rootCommand.Subcommands.Add(serveCommand);
+    }
+
+    private static int StartServer(string? listenUrl, string? apiToken, BBDownTServerOptions serverOptions, ServeRequestOptions taskDefaults)
+    {
         //检测更新
         _ = CheckUpdateAsync();
         var server = new BBDownTApiServer(serverOptions, taskDefaults);
         server.SetUpServer();
-        server.Run(actualListenUrl, apiToken);
+        server.Run(string.IsNullOrEmpty(listenUrl) ? "http://127.0.0.1:23333" : listenUrl, apiToken);
         return 0;
     }
 
@@ -452,9 +402,6 @@ partial class Program
 
     public static WorkSettings SetUpWork(MyOption myOption)
     {
-        //处理废弃选项
-        HandleDeprecatedOptions(myOption);
-
         //处理冲突选项
         HandleConflictingOptions(myOption);
 

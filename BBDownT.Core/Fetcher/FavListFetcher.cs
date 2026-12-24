@@ -19,12 +19,14 @@ public class FavListFetcher : IFetcher
     public Task<VInfo> FetchAsync(string id) => FetchAsync(
         id,
         url => GetWebSourceAsync(url),
-        aid => new NormalInfoFetcher().FetchAsync(aid));
+        aid => new NormalInfoFetcher().FetchAsync(aid),
+        epId => new BangumiInfoFetcher().FetchAsync(epId));
 
     internal static async Task<VInfo> FetchAsync(
         string id,
         Func<string, Task<string>> fetch,
-        Func<string, Task<VInfo>> fetchVideo)
+        Func<string, Task<VInfo>> fetchVideo,
+        Func<string, Task<VInfo>> fetchBangumi)
     {
         id = id[6..];
         var favId = id.Split(':')[0];
@@ -66,15 +68,31 @@ public class FavListFetcher : IFetcher
             medias.AddRange(MediaEntries(pageData).Select(media => media.Clone()));
         }
 
+        List<VInfo> seasons = [];
         foreach (var m in medias)
         {
             //只处理未失效视频
             if (m.GetProperty("attr").GetInt32() != 0) continue;
             if (!m.TryGetProperty("ugc", out var ugc) || ugc.ValueKind != JsonValueKind.Object)
             {
-                var skipped = m.GetProperty("title").ToString();
-                if (m.TryGetProperty("type", out var type) && type.GetInt32() == 24)
-                    LogWarn(T($"收藏夹中的番剧暂不支持，已跳过：{skipped}", $"Bangumi in favorites isn't supported yet, skipped: {skipped}"));
+                if (!m.TryGetProperty("type", out var type) || type.GetInt32() != 24) continue;
+                var episode = await FindEpisodeAsync(m.GetProperty("id").ToString(), seasons, fetchBangumi);
+                if (episode is null)
+                {
+                    var skipped = m.GetProperty("title").ToString();
+                    LogWarn(T($"无法获取收藏夹中的番剧，已跳过：{skipped}", $"Couldn't fetch bangumi in favorites, skipped: {skipped}"));
+                    continue;
+                }
+                Page p = new(index, episode)
+                {
+                    cover = m.GetProperty("cover").ToString(),
+                    desc = m.GetProperty("intro").ToString()
+                };
+                if (!pagesInfo.Contains(p))
+                {
+                    pagesInfo.Add(p);
+                    index++;
+                }
                 continue;
             }
 
@@ -129,6 +147,32 @@ public class FavListFetcher : IFetcher
         };
 
         return info;
+    }
+
+    private static async Task<Page?> FindEpisodeAsync(string epId, List<VInfo> seasons, Func<string, Task<VInfo>> fetchBangumi)
+    {
+        var season = seasons.Find(info => info.PagesInfo.Any(page => page.epid == epId));
+        if (season is null)
+        {
+            try
+            {
+                season = await fetchBangumi("ep:" + epId);
+            }
+            catch (Exception error) when (error is not OperationCanceledException || NetworkRetry.IsTransient(error))
+            {
+                LogWarn(ErrorText.Describe(error));
+                return null;
+            }
+            seasons.Add(season);
+        }
+
+        var episode = season.PagesInfo.Find(page => page.epid == epId);
+        if (episode is null) return null;
+        return new Page(episode.index, episode)
+        {
+            title = episode.title.StartsWith(season.Title, StringComparison.Ordinal)
+                ? episode.title : $"{season.Title} {episode.title}".Trim()
+        };
     }
 
     private static IEnumerable<JsonElement> MediaEntries(JsonElement data)

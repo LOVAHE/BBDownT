@@ -236,11 +236,6 @@ public class BBDownTApiServer
             return "服务器任务不能指定FFmpegPath、Mp4boxPath或Aria2cPath，请在服务器上安装这些程序或放到BBDownT程序目录";
         }
 
-        if (UsesLegacyOption(req))
-        {
-            return "服务器任务不支持旧版兼容参数Aria2cProxy、OnlyHevc、OnlyAvc、OnlyAv1、AddDfnSubfix、NoPaddingPageNum、BandwithAscending，请改用对应的新参数";
-        }
-
         var optionValidation = Program.ValidateWorkOptions(req);
         if (optionValidation is not null) return optionValidation;
         if (req.Interactive && !req.OnlyShowInfo)
@@ -347,12 +342,6 @@ public class BBDownTApiServer
     private static bool IsDefaultHost(string? actual, string expected)
     {
         return string.Equals(actual?.Trim(), expected, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static bool UsesLegacyOption(MyOption option)
-    {
-        return !string.IsNullOrEmpty(option.Aria2cProxy) || option.OnlyHevc || option.OnlyAvc || option.OnlyAv1
-            || option.AddDfnSubfix || option.NoPaddingPageNum || option.BandwithAscending;
     }
 
     internal static bool HasUnsafeOutputPattern(string? pattern)

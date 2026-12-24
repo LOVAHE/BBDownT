@@ -73,14 +73,6 @@ internal class MyOption
     public string EpHost { get; set; } = "api.bilibili.com";
     public string TvHost { get; set; } = "api.snm0516.aisee.tv";
     public string Area { get; set; } = "";
-    //以下仅为兼容旧版本命令行，不建议使用
-    public string Aria2cProxy { get; set; } = "";
-    public bool OnlyHevc { get; set; }
-    public bool OnlyAvc { get; set; }
-    public bool OnlyAv1 { get; set; }
-    public bool AddDfnSubfix { get; set; }
-    public bool NoPaddingPageNum { get; set; }
-    public bool BandwithAscending { get; set; }
     [JsonIgnore] public string? SponsorServer { get; set; }
     [JsonIgnore] public string? SponsorAction { get; set; }
     [JsonIgnore] public string? SponsorCategories { get; set; }
@@ -97,13 +89,6 @@ internal class MyOption
         copy.DownloadAll = false;
         copy.WorkDir = workDir;
         copy.PageTracks = null;
-        // SetUpWork has already normalized these legacy switches on the parent.
-        // Replaying them would append filename suffixes or proxy arguments again.
-        copy.AddDfnSubfix = false;
-        copy.NoPaddingPageNum = false;
-        copy.Aria2cProxy = "";
-        copy.OnlyHevc = copy.OnlyAvc = copy.OnlyAv1 = false;
-        copy.BandwithAscending = false;
         return copy;
     }
 }

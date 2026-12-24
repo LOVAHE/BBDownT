@@ -19,6 +19,9 @@ namespace BBDownT;
 
 partial class Program
 {
+    internal static string MediaId(string fetchedAid, Page page)
+        => fetchedAid.StartsWith("favId:", StringComparison.Ordinal) && !string.IsNullOrEmpty(page.epid) ? $"ep:{page.epid}" : fetchedAid;
+
     private sealed class PageDownload(Page p, MyOption myOption, VInfo vInfo, PageDownloadPlan plan, WorkSettings settings,
         string fetchedAid, string apiType, DownloadTask? relatedTask, SubtitleSelection.Session subtitleSession,
         Func<string, string, string?, Task<ParsedResult>>? fetchTracks)
@@ -132,9 +135,10 @@ partial class Program
 
         private Task<ParsedResult> FetchTracksAsync(string? language, string? quality = null)
         {
+            var id = MediaId(fetchedAid, p);
             quality ??= progressiveSelection.RequestedQuality;
-            return fetchTracks is not null ? fetchTracks(fetchedAid, quality, language)
-                : ExtractTracksAsync(fetchedAid, p.aid, p.cid, p.epid, myOption.UseTvApi, myOption.UseIntlApi, myOption.UseAppApi,
+            return fetchTracks is not null ? fetchTracks(id, quality, language)
+                : ExtractTracksAsync(id, p.aid, p.cid, p.epid, myOption.UseTvApi, myOption.UseIntlApi, myOption.UseAppApi,
                     settings.FirstEncoding, quality, language, vInfo.IntlSeasonId);
         }
 

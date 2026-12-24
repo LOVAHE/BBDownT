@@ -182,12 +182,7 @@ public class ApiServerValidationTests
     [InlineData("\"FFmpegPath\":\"/bin/sh\"", "服务器任务不能指定FFmpegPath、Mp4boxPath或Aria2cPath")]
     [InlineData("\"Mp4boxPath\":\"/bin/sh\"", "服务器任务不能指定FFmpegPath、Mp4boxPath或Aria2cPath")]
     [InlineData("\"Aria2cPath\":\"/bin/sh\"", "服务器任务不能指定FFmpegPath、Mp4boxPath或Aria2cPath")]
-    [InlineData("\"Aria2cProxy\":\"http://proxy.example.test:3128\"", "服务器任务不支持旧版兼容参数")]
-    [InlineData("\"OnlyHevc\":true", "服务器任务不支持旧版兼容参数")]
-    [InlineData("\"AddDfnSubfix\":true", "服务器任务不支持旧版兼容参数")]
-    [InlineData("\"NoPaddingPageNum\":true", "服务器任务不支持旧版兼容参数")]
-    [InlineData("\"BandwithAscending\":true", "服务器任务不支持旧版兼容参数")]
-    public void ValidateAndNormalizeServerRequest_RejectsExecutablePathsAndLegacyOptionsFromJson(string field, string message)
+    public void ValidateAndNormalizeServerRequest_RejectsExecutablePathsFromJson(string field, string message)
     {
         var request = JsonSerializer.Deserialize("{\"Url\":\"BV1xx411c7mD\"," + field + "}",
             SourceGenerationContext.Default.ServeRequestOptions)!;

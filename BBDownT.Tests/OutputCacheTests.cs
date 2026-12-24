@@ -75,30 +75,6 @@ public class OutputCacheTests
     }
 
     [Fact]
-    public void DeprecatedDfnSuffixKeepsItsPlaceInTheLegacyName()
-    {
-        using var files = new MediaTestDirectory();
-        files.CreateDirectory("Title");
-        files.Write("Title/[P1]Part.mp4", "another rendition");
-        files.Write("Title/[P1]Part[1080P 高清].mp4", "completed media");
-        var page = new Page(1, "10", "1", "", "Part", 1, 0);
-        var video = new Video { id = "80", dfn = "1080P 高清", baseUrl = "", codecs = "HEVC" };
-        var previous = Program.MultiPageDefaultSavePath;
-        try
-        {
-            Program.MultiPageDefaultSavePath += "[<dfn>]";
-            var found = InDirectory(files.Root, () => Program.FindLegacyOutput(new MyOption(), "Title/[P01]Part[1080P 高清].mp4",
-                Program.MultiPageDefaultSavePath, "Title", video, null, page, 5, "WEB", 0, null));
-
-            Assert.Equal("Title/[P1]Part[1080P 高清].mp4", found);
-        }
-        finally
-        {
-            Program.MultiPageDefaultSavePath = previous;
-        }
-    }
-
-    [Fact]
     public void AnOverlongLegacyNameUnderAServerRootIsIgnored()
     {
         using var files = new MediaTestDirectory();
