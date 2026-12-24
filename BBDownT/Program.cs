@@ -142,7 +142,7 @@ partial class Program
         };
         var serverTokenOpt = new Option<string>("--api-token")
         {
-            Description = T("服务器API鉴权Token，监听非本机地址且未配置时会自动生成", "Server API token; generated automatically when listening on a non-local address without one")
+            Description = T("服务器API鉴权Token，多个Token用半角逗号分隔，未配置时会自动生成", "Server API tokens, comma-separated; generated automatically if not set")
         };
         var serverAllowAria2cArgsOpt = new Option<bool>("--server-allow-aria2c-args")
         {

@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json;
-using Microsoft.AspNetCore.Http;
 
 namespace BBDownT.Tests;
 
@@ -209,30 +208,5 @@ public class ApiServerValidationTests
         var validationMessage = new BBDownTApiServer().ValidateAndNormalizeServerRequest(request);
 
         Assert.StartsWith(message, validationMessage);
-    }
-
-    [Theory]
-    [InlineData("127.0.0.1:23333", null, null, true)]
-    [InlineData("localhost:23333", null, null, true)]
-    [InlineData("[::1]:23333", null, null, true)]
-    [InlineData("localhost:23333", "http://localhost:8080", null, true)]
-    [InlineData("127.0.0.1:23333", "http://127.0.0.1:3000", null, true)]
-    [InlineData("127.0.0.1:23333", "https://evil.example.test", null, false)]
-    [InlineData("127.0.0.1:23333", "null", null, false)]
-    [InlineData("evil.example.test:23333", null, null, false)]
-    [InlineData("", null, null, false)]
-    [InlineData("127.0.0.1:23333", null, "X-Forwarded-For", false)]
-    [InlineData("127.0.0.1:23333", null, "Forwarded", false)]
-    [InlineData("127.0.0.1:23333", null, "X-Real-IP", false)]
-    [InlineData("127.0.0.1:23333", null, "x-forwarded-proto", false)]
-    [InlineData("127.0.0.1:23333", null, "Via", false)]
-    public void TokenlessServer_AcceptsOnlyDirectLocalRequests(string host, string? origin, string? forwardingHeader, bool accepted)
-    {
-        var context = new DefaultHttpContext();
-        context.Request.Host = new HostString(host);
-        if (origin is not null) context.Request.Headers.Origin = origin;
-        if (forwardingHeader is not null) context.Request.Headers[forwardingHeader] = "203.0.113.7";
-
-        Assert.Equal(accepted, BBDownTApiServer.IsDirectLocalRequest(context.Request));
     }
 }

@@ -27,8 +27,7 @@ public class BBDownTApiServer
     private readonly SemaphoreSlim pendingTaskSignal = new(0);
     private int workerStarted;
     private readonly BBDownTServerOptions serverOptions;
-    private string apiToken = "";
-    private bool requireApiToken;
+    private byte[][] apiTokens = [];
 
     public BBDownTApiServer(BBDownTServerOptions? options = null)
     {
@@ -53,7 +52,7 @@ public class BBDownTApiServer
             options.AddPolicy("BrowserClients",
                 policy =>
                 {
-                    policy.SetIsOriginAllowed(origin => requireApiToken || IsLoopbackOrigin(origin))
+                    policy.SetIsOriginAllowed(_ => true)
                           .AllowAnyMethod()
                           .AllowAnyHeader();
                 });
@@ -66,13 +65,6 @@ public class BBDownTApiServer
             {
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 await context.Response.WriteAsync("Unauthorized");
-                return;
-            }
-            if (!requireApiToken && !IsDirectLocalRequest(context.Request))
-            {
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                context.Response.ContentType = "text/plain; charset=utf-8";
-                await context.Response.WriteAsync(TokenlessAccessMessage);
                 return;
             }
             await next();
@@ -116,7 +108,7 @@ public class BBDownTApiServer
         finishedRemovalApi.MapDelete("/{id}", (string id) => { taskStore.RemoveFinished(t => t.MatchesId(id)); return Results.Ok(); });
     }
 
-    public void Run(string url, string? configuredApiToken)
+    public void Run(string url, string? configuredApiTokens)
     {
         if (app is null) return;
         bool result = Uri.TryCreate(url, UriKind.Absolute, out Uri? uriResult)
@@ -132,7 +124,7 @@ public class BBDownTApiServer
             Thread.Sleep(1);
             Environment.Exit(1);
         }
-        ConfigureApiToken(uriResult!, configuredApiToken);
+        ConfigureApiTokens(configuredApiTokens);
         EnsureQueueWorkerStarted();
         app.Run(url);
     }
@@ -382,63 +374,19 @@ public class BBDownTApiServer
             .Any(part => part == "..");
     }
 
-    private void ConfigureApiToken(Uri listenUri, string? configuredApiToken)
+    private void ConfigureApiTokens(string? configured)
     {
-        var token = configuredApiToken?.Trim() ?? "";
-        var generatedToken = false;
-        if (string.IsNullOrEmpty(token) && !IsLoopbackListenHost(listenUri.Host))
-        {
-            token = GenerateApiToken();
-            generatedToken = true;
-        }
-
-        apiToken = token;
-        requireApiToken = !string.IsNullOrEmpty(apiToken);
-
-        if (!requireApiToken)
-        {
-            Console.WriteLine(T($"API鉴权未启用：{TokenlessAccessMessage}。",
-                "API authentication is off: only direct requests from this machine are accepted. To allow access through a reverse proxy, another hostname or an external web page, set --api-token."));
-            return;
-        }
+        var tokens = (configured ?? "").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var generatedToken = tokens.Length == 0;
+        if (generatedToken) tokens = [GenerateApiToken()];
+        apiTokens = tokens.Select(Encoding.UTF8.GetBytes).ToArray();
 
         Console.WriteLine(T("API鉴权已启用，请在请求头中携带 Authorization: Bearer <token> 或 X-BBDownT-Token: <token>。",
             "API authentication is on. Send Authorization: Bearer <token> or X-BBDownT-Token: <token> with each request."));
         if (generatedToken)
         {
-            Console.WriteLine(T($"本次自动生成的API Token: {apiToken}", $"Generated API token for this session: {apiToken}"));
+            Console.WriteLine(T($"本次自动生成的API Token: {tokens[0]}", $"Generated API token for this session: {tokens[0]}"));
         }
-    }
-
-    private static bool IsLoopbackListenHost(string host)
-    {
-        if (string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase))
-        {
-            return true;
-        }
-
-        return IPAddress.TryParse(host, out var address) && IPAddress.IsLoopback(address);
-    }
-
-    private const string TokenlessAccessMessage =
-        "只接受来自本机的直接请求，如需经反向代理、其他主机名或外部网页访问，请配置 --api-token";
-
-    private static readonly string[] ForwardingHeaders = ["Forwarded", "X-Real-IP", "Via"];
-
-    internal static bool IsDirectLocalRequest(HttpRequest request)
-    {
-        if (!IsLoopbackListenHost(request.Host.Host.Trim('[', ']'))) return false;
-        if (request.Headers.TryGetValue("Origin", out var origin) && !IsLoopbackOrigin(origin.ToString()))
-            return false;
-        return !request.Headers.Keys.Any(header => ForwardingHeaders.Contains(header, StringComparer.OrdinalIgnoreCase)
-            || header.StartsWith("X-Forwarded-", StringComparison.OrdinalIgnoreCase));
-    }
-
-    internal static bool IsLoopbackOrigin(string origin)
-    {
-        return Uri.TryCreate(origin, UriKind.Absolute, out var uri)
-            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
-            && IsLoopbackListenHost(uri.Host.Trim('[', ']'));
     }
 
     internal static bool IsPrivateOrReservedAddress(IPAddress address)
@@ -482,11 +430,6 @@ public class BBDownTApiServer
 
     private bool HasValidApiToken(HttpContext context)
     {
-        if (!requireApiToken)
-        {
-            return true;
-        }
-
         if (context.Request.Headers.TryGetValue("Authorization", out var authorization))
         {
             const string bearerPrefix = "Bearer ";
@@ -504,14 +447,8 @@ public class BBDownTApiServer
 
     private bool IsApiTokenMatch(string candidate)
     {
-        if (string.IsNullOrEmpty(candidate) || candidate.Length != apiToken.Length)
-        {
-            return false;
-        }
-
-        return CryptographicOperations.FixedTimeEquals(
-            Encoding.UTF8.GetBytes(candidate),
-            Encoding.UTF8.GetBytes(apiToken));
+        var given = Encoding.UTF8.GetBytes(candidate);
+        return apiTokens.Any(token => CryptographicOperations.FixedTimeEquals(given, token));
     }
 
     private async Task<DownloadTask> AddDownloadTaskAsync(QueuedDownloadTask queuedTask)
