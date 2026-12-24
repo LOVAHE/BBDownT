@@ -13,23 +13,30 @@ using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using BBDownT.Core;
+using BBDownT.Server;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using static BBDownT.Core.UiText;
 namespace BBDownT;
 
 public class BBDownTApiServer
 {
+    private static readonly TimeSpan ExitTimeout = TimeSpan.FromSeconds(10);
     private WebApplication? app;
     private readonly DownloadTaskStore taskStore;
     private readonly ConcurrentQueue<QueuedDownloadTask> pendingTasks = new();
     private readonly SemaphoreSlim pendingTaskSignal = new(0);
     private int workerStarted;
     private readonly BBDownTServerOptions serverOptions;
+    private readonly ServeRequestOptions taskDefaults;
+    private readonly ITaskRunner taskRunner;
+    private readonly TaskQueue taskQueue;
+    private readonly TaskClaims claims = new();
     private byte[][] apiTokens = [];
 
-    public BBDownTApiServer(BBDownTServerOptions? options = null)
+    internal BBDownTApiServer(BBDownTServerOptions? options = null, ServeRequestOptions? taskDefaults = null, ITaskRunner? runner = null)
     {
         var configured = options ?? new BBDownTServerOptions();
         serverOptions = configured with
@@ -37,12 +44,21 @@ public class BBDownTApiServer
             DownloadRoot = Path.GetFullPath(Environment.ExpandEnvironmentVariables(configured.DownloadRoot))
         };
         taskStore = new DownloadTaskStore(options: serverOptions);
+        this.taskDefaults = taskDefaults ?? new ServeRequestOptions();
+        taskRunner = runner ?? new TaskProcess(Program.ServerDebug, claims);
+        taskQueue = new TaskQueue(taskRunner, serverOptions);
+        taskQueue.Finished += (task, request) => _ = SendCallbackAsync(request,
+            () => JsonSerializer.Serialize(task, ApiV2JsonContext.Default.ServerTask));
     }
+
+    internal WebApplication? App => app;
 
     public void SetUpServer()
     {
         if (app is not null) return;
         var builder = WebApplication.CreateSlimBuilder();
+        ServerLogging.Configure(builder);
+        builder.Services.Configure<ConsoleLifetimeOptions>(options => options.SuppressStatusMessages = true);
         builder.Services.ConfigureHttpJsonOptions((options) =>
         {
             options.SerializerOptions.TypeInfoResolver = JsonTypeInfoResolver.Combine(options.SerializerOptions.TypeInfoResolver, AppJsonSerializerContext.Default);
@@ -61,13 +77,20 @@ public class BBDownTApiServer
         app.UseCors("BrowserClients");
         app.Use(async (context, next) =>
         {
-            if (!HasValidApiToken(context))
+            var isV2 = context.Request.Path.StartsWithSegments(ApiV2.Root);
+            if (HasValidApiToken(context))
             {
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                await context.Response.WriteAsync("Unauthorized");
+                await (isV2 ? ApiV2.InvokeAsync(context, next) : next());
                 return;
             }
-            await next();
+            if (isV2)
+            {
+                context.Response.Headers.WWWAuthenticate = "Bearer";
+                await ApiV2.Problem(StatusCodes.Status401Unauthorized).ExecuteAsync(context);
+                return;
+            }
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await context.Response.WriteAsync("Unauthorized");
         });
         var taskStatusApi = app.MapGroup("/get-tasks");
         taskStatusApi.MapGet("/", handler: () => Results.Json(taskStore.GetSnapshot(), AppJsonSerializerContext.Default.DownloadTaskCollection));
@@ -106,6 +129,9 @@ public class BBDownTApiServer
         finishedRemovalApi.MapDelete("/", () => { taskStore.RemoveFinished(_ => true); return Results.Ok(); });
         finishedRemovalApi.MapDelete("/failed", () => { taskStore.RemoveFinished(t => !t.IsSuccessful); return Results.Ok(); });
         finishedRemovalApi.MapDelete("/{id}", (string id) => { taskStore.RemoveFinished(t => t.MatchesId(id)); return Results.Ok(); });
+        new ApiV2(taskQueue, taskRunner, serverOptions, taskDefaults,
+            request => ValidateAndNormalizeServerRequest(request, allowBuiltInNodes: true),
+            app.Lifetime.ApplicationStopping).Map(app);
     }
 
     public void Run(string url, string? configuredApiTokens)
@@ -126,6 +152,8 @@ public class BBDownTApiServer
         }
         ConfigureApiTokens(configuredApiTokens);
         EnsureQueueWorkerStarted();
+        app.Lifetime.ApplicationStopping.Register(() => _ = taskQueue.StopAsync());
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => taskQueue.StopAsync().Wait(ExitTimeout);
         app.Run(url);
     }
 
@@ -165,7 +193,8 @@ public class BBDownTApiServer
             try
             {
                 var downloadTask = await AddDownloadTaskAsync(queuedTask);
-                _ = SendCallbackAsync(queuedTask.Request, downloadTask);
+                _ = SendCallbackAsync(queuedTask.Request,
+                    () => JsonSerializer.Serialize(downloadTask.CreateSnapshot(), AppJsonSerializerContext.Default.DownloadTask));
             }
             catch (Exception e)
             {
@@ -174,7 +203,7 @@ public class BBDownTApiServer
         }
     }
 
-    private async Task SendCallbackAsync(ServeRequestOptions req, DownloadTask downloadTask)
+    private async Task SendCallbackAsync(ServeRequestOptions req, Func<string> createBody)
     {
         if (string.IsNullOrEmpty(req.CallBackWebHook))
         {
@@ -197,8 +226,7 @@ public class BBDownTApiServer
                 return;
             }
 
-            string? jsonContent = JsonSerializer.Serialize(downloadTask.CreateSnapshot(), AppJsonSerializerContext.Default.DownloadTask);
-            using var content = new StringContent(jsonContent, Encoding.UTF8, "application/json");
+            using var content = new StringContent(createBody(), Encoding.UTF8, "application/json");
             using var callbackHttpClient = CreatePinnedCallbackHttpClient(addresses[0]);
             using var response = await callbackHttpClient.PostAsync(callbackUri, content);
             response.EnsureSuccessStatusCode();
@@ -209,7 +237,7 @@ public class BBDownTApiServer
         }
     }
 
-    internal string? ValidateAndNormalizeServerRequest(ServeRequestOptions req)
+    internal string? ValidateAndNormalizeServerRequest(ServeRequestOptions req, bool allowBuiltInNodes = false)
     {
         req.RestrictedOutputRoot = null;
         if (string.IsNullOrWhiteSpace(req.Url))
@@ -245,7 +273,7 @@ public class BBDownTApiServer
             return "服务器默认不允许传入Aria2cArgs，如确需使用请启动时配置 --server-allow-aria2c-args";
         }
 
-        if (!serverOptions.AllowCustomNetworkHosts && HasCustomNetworkHost(req))
+        if (!serverOptions.AllowCustomNetworkHosts && HasCustomNetworkHost(req, allowBuiltInNodes))
         {
             return "服务器默认不允许任务自定义解析或下载Host，如确需使用请启动时配置 --server-allow-custom-network-hosts";
         }
@@ -289,15 +317,16 @@ public class BBDownTApiServer
             return "服务器默认不允许任务自定义WorkDir，如确需使用请启动时配置 --server-allow-custom-output";
         }
 
-        if (HasUnsafeOutputPattern(req.FilePattern) || HasUnsafeOutputPattern(req.MultiFilePattern))
-        {
-            return "服务器默认只允许相对输出路径，且不能包含上级目录";
-        }
+        if (ValidateOutputPatterns(req) is { } patternError) return patternError;
 
         req.WorkDir = serverOptions.DownloadRoot;
         req.RestrictedOutputRoot = req.WorkDir;
         return null;
     }
+
+    internal static string? ValidateOutputPatterns(MyOption option)
+        => HasUnsafeOutputPattern(option.FilePattern) || HasUnsafeOutputPattern(option.MultiFilePattern)
+            ? "服务器默认只允许相对输出路径，且不能包含上级目录" : null;
 
     internal static IResult SubmissionAccepted(string taskId)
         => Results.Json(new TaskSubmissionResult(taskId), AppJsonSerializerContext.Default.TaskSubmissionResult,
@@ -336,12 +365,12 @@ public class BBDownTApiServer
         };
     }
 
-    private static bool HasCustomNetworkHost(ServeRequestOptions req)
+    private static bool HasCustomNetworkHost(ServeRequestOptions req, bool allowBuiltInNodes)
     {
         return !IsDefaultHost(req.Host, "api.bilibili.com")
             || !IsDefaultHost(req.EpHost, "api.bilibili.com")
             || !IsDefaultHost(req.TvHost, "api.snm0516.aisee.tv")
-            || !string.IsNullOrWhiteSpace(req.UposHost)
+            || (!string.IsNullOrWhiteSpace(req.UposHost) && !(allowBuiltInNodes && DownloadNodes.Find(req.UposHost) is not null))
             || req.AllowPcdn;
     }
 
@@ -454,6 +483,7 @@ public class BBDownTApiServer
     private async Task<DownloadTask> AddDownloadTaskAsync(QueuedDownloadTask queuedTask)
     {
         var task = queuedTask.Task;
+        task.Claim = claims.Take;
         var succeeded = false;
         try
         {

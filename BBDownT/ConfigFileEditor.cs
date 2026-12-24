@@ -59,6 +59,11 @@ internal sealed class ConfigFileEditor
         var directory = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(Path))!;
         Directory.CreateDirectory(directory);
         var temporary = Path + ".tmp";
+        if (!OperatingSystem.IsWindows() && File.Exists(Path))
+        {
+            File.WriteAllText(temporary, "");
+            File.SetUnixFileMode(temporary, File.GetUnixFileMode(Path));
+        }
         File.WriteAllText(temporary, text, encoding);
         File.Move(temporary, Path, true);
     }

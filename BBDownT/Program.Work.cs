@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using BBDownT.Core.Entity;
 using BBDownT.Core.Util;
+using BBDownT.Server;
 using static BBDownT.Core.UiText;
 
 namespace BBDownT;
@@ -14,17 +15,9 @@ partial class Program
         Func<MyOption, Task<PreparedVideoDownload>>? prepare = null,
         Func<string, Task<string>>? resolveShortLink = null)
     {
-        ThrowIfInvalid(option);
-        if (BBDownTUtil.IsShortLinkUri(option.Url))
-        {
-            HTTPUtil.UserAgent = option.UserAgent;
-            var typedPage = BBDownTUtil.GetQueryString("p", option.Url.Split('#')[0]);
-            option.Url = BBDownTUtil.WithPageQuery(
-                await (resolveShortLink ?? BBDownTUtil.ResolveShortLinkAsync)(option.Url), typedPage);
-            ThrowIfInvalid(option);
-        }
+        await ValidateAndResolveAsync(option, resolveShortLink);
         Action<string>? reportAid = relatedTask is not null && !batchEntry ? relatedTask.SetAid : null;
-        var prepared = await (prepare ?? (input => PrepareVideoAsync(input, reportAid)))(option);
+        var prepared = await (prepare ?? (input => PrepareVideoAsync(input, reportAid, relatedTask)))(option);
         var info = prepared.Info;
         if (relatedTask is not null && !batchEntry)
         {
@@ -47,15 +40,19 @@ partial class Program
 
     internal static async Task<PreparedVideoDownload> PrepareInteractiveAsync(MyOption option)
     {
-        ThrowIfInvalid(option);
-        if (BBDownTUtil.IsShortLinkUri(option.Url))
-        {
-            HTTPUtil.UserAgent = option.UserAgent;
-            var typedPage = BBDownTUtil.GetQueryString("p", option.Url.Split('#')[0]);
-            option.Url = BBDownTUtil.WithPageQuery(await BBDownTUtil.ResolveShortLinkAsync(option.Url), typedPage);
-            ThrowIfInvalid(option);
-        }
+        await ValidateAndResolveAsync(option);
         return await PrepareVideoAsync(option, null);
+    }
+
+    internal static async Task ValidateAndResolveAsync(MyOption option, Func<string, Task<string>>? resolveShortLink = null)
+    {
+        ThrowIfInvalid(option);
+        if (!BBDownTUtil.IsShortLinkUri(option.Url)) return;
+        HTTPUtil.UserAgent = option.UserAgent;
+        var typedPage = BBDownTUtil.GetQueryString("p", option.Url.Split('#')[0]);
+        option.Url = BBDownTUtil.WithPageQuery(
+            await (resolveShortLink ?? BBDownTUtil.ResolveShortLinkAsync)(option.Url), typedPage);
+        ThrowIfInvalid(option);
     }
 
     private static void ThrowIfInvalid(MyOption option)
@@ -63,10 +60,16 @@ partial class Program
         if (ValidateWorkOptions(option) is { } error) throw new ArgumentException(error);
     }
 
-    private static async Task<PreparedVideoDownload> PrepareVideoAsync(MyOption option, Action<string>? onAidResolved)
+    internal static async Task<PreparedVideoDownload> PrepareVideoAsync(MyOption option, Action<string>? onAidResolved,
+        DownloadTask? relatedTask = null)
     {
+        using var login = relatedTask?.Claim?.Invoke(TaskClaims.Login);
         var (encodingPriority, dfnPriority, firstEncoding, downloadDanmaku, downloadDanmakuFormats, delay) = SetUpWork(option);
-        var (fetchedAid, info, apiType) = await GetVideoInfoAsync(option, onAidResolved);
+        var (fetchedAid, info, apiType) = await GetVideoInfoAsync(option, aid =>
+        {
+            onAidResolved?.Invoke(aid);
+            login?.Dispose();
+        });
         return new PreparedVideoDownload(fetchedAid, info, task => DownloadPagesAsync(option,
             info, encodingPriority, dfnPriority, firstEncoding,
             downloadDanmaku, downloadDanmakuFormats, fetchedAid, delay, apiType, task));

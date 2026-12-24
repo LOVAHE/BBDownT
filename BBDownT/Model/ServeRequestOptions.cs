@@ -8,4 +8,6 @@ internal class ServeRequestOptions : MyOption
     /// </summary>
     public string? CallBackWebHook { get; set; }
 
+    internal ServeRequestOptions Copy() => (ServeRequestOptions)MemberwiseClone();
+
 }

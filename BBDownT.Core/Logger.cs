@@ -12,6 +12,8 @@ public static class Logger
     private static ProgressLine? activeProgressLine;
     private static bool logLineOpen;
 
+    internal static string? Tag { get; set; }
+
     // Progress rendering shares the log lock, without calling back into a timer
     // or retaining its owner. Only the most recently registered line is active.
     internal static ProgressLine RegisterProgressLine(TextWriter? output = null)
@@ -67,8 +69,12 @@ public static class Logger
                     rendering.Append(' ', overlapCount);
                     rendering.Append('\b', overlapCount);
                 }
-                output.Write(rendering.ToString());
-                currentText = text;
+                try
+                {
+                    output.Write(rendering.ToString());
+                    currentText = text;
+                }
+                catch (IOException) { }
             }
         }
 
@@ -78,7 +84,11 @@ public static class Logger
         {
             if (currentText.Length == 0) return;
             int columns = GetDisplayWidth(currentText.AsSpan());
-            output.Write(new string('\b', columns) + new string(' ', columns) + new string('\b', columns));
+            try
+            {
+                output.Write(new string('\b', columns) + new string(' ', columns) + new string('\b', columns));
+            }
+            catch (IOException) { }
             currentText = "";
         }
 
@@ -192,15 +202,36 @@ public static class Logger
         Write(message, ConsoleColor.DarkGray, colorTimestamp: true);
     }
 
-    private static void Write(object text, ConsoleColor? color, bool time = true, bool enter = true, bool colorTimestamp = false)
+    internal static void Relay(string line) => WriteOutput(() =>
+    {
+        Console.Write(RedactSensitiveText(line));
+        if (line.Contains('\e')) Console.ResetColor();
+        Console.WriteLine();
+    });
+
+    internal static void WriteOutput(Action write, bool enter = true)
     {
         lock (OutputLock)
         {
             activeProgressLine?.Clear();
+            try
+            {
+                write();
+            }
+            catch (IOException) { }
+            logLineOpen = activeProgressLine is not null && !enter;
+        }
+    }
+
+    private static void Write(object text, ConsoleColor? color, bool time = true, bool enter = true, bool colorTimestamp = false)
+    {
+        WriteOutput(() =>
+        {
             var prefix = time ? DateTime.Now.ToString("[yyyy-MM-dd HH:mm:ss.fff]") + " - " : new string(' ', TimestampWidth);
+            if (Tag is not null) prefix += $"[{Tag}] ";
             if (color is { } foreground)
             {
-                if (time && !colorTimestamp)
+                if ((time || Tag is not null) && !colorTimestamp)
                 {
                     Console.Write(prefix);
                     prefix = "";
@@ -210,7 +241,6 @@ public static class Logger
             Console.Write(prefix + RedactSensitiveText(text));
             if (color is not null) Console.ResetColor();
             if (enter) Console.WriteLine();
-            logLineOpen = activeProgressLine is not null && !enter;
-        }
+        }, enter);
     }
 }

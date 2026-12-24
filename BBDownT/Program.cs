@@ -19,6 +19,7 @@ using static BBDownT.Core.UiText;
 using BBDownT.Core.Util;
 using System.CommandLine.Help;
 using BBDownT.Core.Entity;
+using BBDownT.Server;
 using System.Globalization;
 using AudioMaterial = BBDownT.Core.Entity.Entity.AudioMaterial;
 
@@ -67,6 +68,7 @@ partial class Program
 
     public static Task<int> Main(params string[] args)
     {
+        if (args is [TaskProcess.Argument]) return TaskWorker.RunAsync();
         UiText.ApplyForCommandLine(args, Path.Combine(APP_DIR, BBDownTConfigParser.FileName),
             Path.Combine(APP_DIR, BBDownTConfigParser.ServerFileName));
         if (args is not ["--update"])
@@ -168,6 +170,10 @@ partial class Program
         {
             Description = T("服务器任务队列最大长度，默认100", "Maximum server task queue length (default 100)")
         };
+        var serverConcurrencyOpt = new Option<int>(ApiV2.ConcurrencyOption)
+        {
+            Description = T("并发任务数，默认 2", "Concurrent tasks (default 2)")
+        };
         var serverMaxFinishedOpt = new Option<int>("--server-max-finished")
         {
             Description = T("服务器最多保留的已完成任务数，默认1000", "Maximum finished tasks the server keeps (default 1000)")
@@ -193,7 +199,7 @@ partial class Program
         Command runAsServerCommand = new(
                 "serve",
                 T("以服务器模式运行", "Run in server mode"))
-            { serverUrlOpt, serverAllowAria2cArgsOpt, serverAllowCustomOutputOpt, serverAllowCustomNetworkHostsOpt, serverAllowPrivateCallbacksOpt, serverDownloadRootOpt, serverMaxQueueOpt, serverMaxFinishedOpt, serverFinishedRetentionHoursOpt, allowInsecureTlsOpt, cookieAllowedDomainsOpt, maxGrpcMessageMbOpt };
+            { serverUrlOpt, serverAllowAria2cArgsOpt, serverAllowCustomOutputOpt, serverAllowCustomNetworkHostsOpt, serverAllowPrivateCallbacksOpt, serverDownloadRootOpt, serverMaxQueueOpt, serverConcurrencyOpt, serverMaxFinishedOpt, serverFinishedRetentionHoursOpt, allowInsecureTlsOpt, cookieAllowedDomainsOpt, maxGrpcMessageMbOpt };
         runAsServerCommand.SetAction(parseResult => StartServer(
             parseResult.GetValue(serverUrlOpt),
             parseResult.GetValue(serverTokenOpt),
@@ -203,12 +209,16 @@ partial class Program
             parseResult.GetValue(serverAllowPrivateCallbacksOpt),
             parseResult.GetValue(serverDownloadRootOpt),
             parseResult.GetValue(serverMaxQueueOpt),
+            parseResult.GetValue(serverConcurrencyOpt),
             parseResult.GetValue(serverMaxFinishedOpt),
             parseResult.GetValue(serverFinishedRetentionHoursOpt),
             parseResult.GetValue(allowInsecureTlsOpt),
             parseResult.GetValue(cookieAllowedDomainsOpt),
             parseResult.GetValue(maxGrpcMessageMbOpt),
-            parseResult.GetValue(CommandLineInvoker.Debug)));
+            parseResult.GetValue(CommandLineInvoker.Debug),
+            Path.GetFullPath(parseResult.GetValue(CommandLineInvoker.ConfigFile)
+                ?? Path.Combine(APP_DIR, BBDownTConfigParser.ServerFileName)),
+            CommandLineInvoker.ReadTaskDefaults(parseResult, rootCommand)));
         rootCommand.Subcommands.Add(runAsServerCommand);
         rootCommand.Description = T("BBDownT是一个免费且便捷高效的哔哩哔哩下载/解析软件.", "BBDownT is a free, fast and easy Bilibili downloader.");
         rootCommand.TreatUnmatchedTokensAsErrors = true;
@@ -387,12 +397,15 @@ partial class Program
         bool allowPrivateCallbacks,
         string? downloadRoot,
         int maxQueueLength,
+        int concurrency,
         int maxFinishedTasks,
         int finishedRetentionHours,
         bool allowInsecureTls,
         string? cookieAllowedDomains,
         int maxGrpcMessageMb,
-        bool debug)
+        bool debug,
+        string configFile,
+        ServeRequestOptions? taskDefaults)
     {
         Config.DEBUG_LOG = ServerDebug = debug;
         var defaultListenUrl = "http://127.0.0.1:23333";
@@ -407,14 +420,16 @@ partial class Program
             AllowPrivateCallbacks = allowPrivateCallbacks,
             DownloadRoot = string.IsNullOrWhiteSpace(downloadRoot) ? defaults.DownloadRoot : downloadRoot,
             MaxQueueLength = maxQueueLength > 0 ? maxQueueLength : defaults.MaxQueueLength,
+            Concurrency = concurrency > 0 ? concurrency : defaults.Concurrency,
             MaxFinishedTasks = maxFinishedTasks > 0 ? maxFinishedTasks : defaults.MaxFinishedTasks,
             FinishedTaskRetentionSeconds = finishedRetentionHours > 0
                 ? finishedRetentionHours * 60L * 60L
-                : defaults.FinishedTaskRetentionSeconds
+                : defaults.FinishedTaskRetentionSeconds,
+            ConfigFile = configFile
         };
         //检测更新
         _ = CheckUpdateAsync();
-        var server = new BBDownTApiServer(serverOptions);
+        var server = new BBDownTApiServer(serverOptions, taskDefaults);
         server.SetUpServer();
         server.Run(actualListenUrl, apiToken);
     }
@@ -624,8 +639,18 @@ partial class Program
 
         var plan = PageDownloadPlan.Create(
             vInfo, myOption, selectedPages, SinglePageDefaultSavePath, MultiPageDefaultSavePath);
+        bool IsArchived(string archiveKey)
+        {
+            using var archive = relatedTask?.Claim?.Invoke(TaskClaims.Archive);
+            return CheckAidFromFile(archiveKey);
+        }
+        void Archive(string archiveKey)
+        {
+            using var archive = relatedTask?.Claim?.Invoke(TaskClaims.Archive);
+            SaveAidToFile(archiveKey);
+        }
         var runner = new PageDownloadRunner(
-            CheckAidFromFile, SaveAidToFile,
+            IsArchived, Archive,
             (milliseconds, token) => Task.Delay(milliseconds, token), message => Log(message));
         var subtitleSession = new SubtitleSelection.Session();
 
@@ -635,18 +660,29 @@ partial class Program
         try
         {
             await runner.RunAsync(plan.Pages, useAidArchive && ReadsMediaArchive(myOption), delay,
-                page => ObservePageAsync(relatedTask, page, () => DownloadPageAsync(page, myOption, vInfo, plan.Pages, plan.IsMultiPage, encodingPriority, dfnPriority, firstEncoding,
-                    downloadDanmaku, downloadDanmakuFormats, plan.SavePathFormat, fetchedAid, apiType, relatedTask, subtitleSession)),
+                async page =>
+                {
+                    relatedTask?.StartPart(new TaskPart(plan.Pages.IndexOf(page) + 1, plan.Pages.Count));
+                    using var directory = relatedTask?.Claim?.Invoke(page.DownloadId);
+                    return await ObservePageAsync(relatedTask, page, () => DownloadPageAsync(page, myOption, vInfo, plan.Pages, plan.IsMultiPage, encodingPriority, dfnPriority, firstEncoding,
+                        downloadDanmaku, downloadDanmakuFormats, plan.SavePathFormat, fetchedAid, apiType, relatedTask, subtitleSession));
+                },
                 vInfo.PagesInfo, archiveVariant: GetArchiveVariant(myOption));
         }
         finally
         {
             if (NeedsMuxer(myOption) && !myOption.SkipCover)
-                DeleteLeftoverCovers(plan.Pages, myOption.RestrictedOutputRoot);
+            {
+                foreach (var page in plan.Pages.DistinctBy(page => page.DownloadId).Where(page => Directory.Exists(page.DownloadId)))
+                {
+                    using var directory = relatedTask?.Claim?.Invoke(page.DownloadId);
+                    DeleteLeftoverCovers([page], myOption.RestrictedOutputRoot);
+                }
+            }
         }
     }
 
-    private static async Task<List<SkipSegment>> FindSkipSegmentsAsync(MyOption option, Page page, bool onlyPage)
+    internal static async Task<List<SkipSegment>> FindSkipSegmentsAsync(MyOption option, Page page, bool onlyPage)
     {
         if (string.IsNullOrEmpty(option.SponsorServer) || string.IsNullOrEmpty(page.aid)) return [];
         try
@@ -887,7 +923,8 @@ partial class Program
                     LogError(T("合并失败", "Muxing failed"));
                     return false;
                 }
-                OutputOwnership.Default.Record(savePath, p);
+                using (relatedTask?.Claim?.Invoke(OutputOwnership.FileName))
+                    OutputOwnership.Default.Record(savePath, p);
                 Log(T("清理临时文件...", "Cleaning up temporary files..."));
                 Thread.Sleep(200);
                 MediaOutput.DeleteInput(videoPath, savePath);
@@ -978,6 +1015,7 @@ partial class Program
                 savePath = AudioLanguageSelection.OutputPath(savePath, requestedAudioLanguage, myOption.AudioOnly && !myOption.VideoOnly,
                     myOption.VideoOnly && !myOption.AudioOnly);
                 savePath = OutputPathPolicy.ResolveArtifact(savePath, myOption.RestrictedOutputRoot);
+                using var output = relatedTask?.Claim?.Invoke(Path.GetFullPath(savePath));
                 savePath = OutputPathPolicy.ResolveArtifact(OutputOwnership.Default.Resolve(savePath, p, pagesCount > 1), myOption.RestrictedOutputRoot);
                 LogDebug("Format After: " + savePath);
 
@@ -1040,6 +1078,7 @@ partial class Program
                             resourceIdentity: GetTrackResumeIdentity(p, apiType, "audio", audio: audioTrack, variant: actualAudioLanguage));
                     });
                 }
+                relatedTask?.StartDownload(0, 1);
                 await DownloadTracksAsync(mainTracks, downloadConfig);
 
                 if (selectedBackgroundAudio != null)
@@ -1118,6 +1157,7 @@ partial class Program
                 if (myOption.OnlyShowInfo) return DownloadPageOutcome.InfoOnly;
                 savePath = FormatSavePath(savePathFormat, title, parsedResult.VideoTracks.FirstOrDefault(), null, p, pagesCount, apiType, pubTime, myOption.RestrictedOutputRoot);
                 savePath = AudioLanguageSelection.OutputPath(savePath, null, myOption.AudioOnly, myOption.VideoOnly && !myOption.AudioOnly);
+                using var output = relatedTask?.Claim?.Invoke(Path.GetFullPath(savePath));
                 savePath = OutputPathPolicy.ResolveArtifact(OutputOwnership.Default.Resolve(savePath, p, pagesCount > 1), myOption.RestrictedOutputRoot);
                 var cachedOutput = ShouldUseMuxedOutputCache(myOption, savePath) ? savePath
                     : FindLegacyOutput(myOption, savePath, savePathFormat, title, parsedResult.VideoTracks.FirstOrDefault(), null, p,
@@ -1139,6 +1179,7 @@ partial class Program
                     var link = clips[i];
                     videoPath = $"{p.DownloadId}/{p.DownloadId}.P{p.index}.{p.cid}.{i.ToString(pad)}.mp4";
                     files.Add(videoPath);
+                    relatedTask?.StartDownload(i, clips.Count);
                     Log(T($"开始下载P{p.index}视频, 片段({(i + 1).ToString(pad)}/{clips.Count})...", $"Downloading P{p.index} video, segment {(i + 1).ToString(pad)}/{clips.Count}..."));
                     await DownloadTrackAsync(link, videoPath, downloadConfig, video: true,
                         resourceIdentity: GetTrackResumeIdentity(p, apiType, "progressive-video",
@@ -1160,7 +1201,7 @@ partial class Program
             else
             {
                 if (BilibiliApi.GetError(parsedResult.WebJsonString, T("获取播放地址", "Fetching playback URL")) is { } playError) throw playError;
-                LogError(T("解析此分P失败(建议--debug查看详细信息)", "Failed to parse this part (use --debug for details)"));
+                LogError(PartNotParsed);
                 if (parsedResult.WebJsonString.Length < 100)
                 {
                     LogError(parsedResult.WebJsonString);
@@ -1182,6 +1223,9 @@ partial class Program
             goto downloadPage;
         }
     }
+
+    internal static string PartNotParsed
+        => T("解析此分P失败(建议--debug查看详细信息)", "Failed to parse this part (use --debug for details)");
 
     internal static bool StopPreviewDownload(MyOption option, ParsedResult result)
     {
@@ -1343,13 +1387,16 @@ partial class Program
     internal static string PrintFailure(Exception e, string? header = null)
     {
         var description = ErrorText.Describe(e);
-        Console.BackgroundColor = ConsoleColor.Red;
-        Console.ForegroundColor = ConsoleColor.White;
-        if (header is not null) Console.WriteLine(header);
-        Console.Write($"{(Config.DEBUG_LOG ? RedactSensitiveText(e.ToString()) : description)}{Environment.NewLine}");
-        if (ErrorText.SuggestsUpdate(e)) Console.Write(T("请尝试升级到最新版本后重试!", "Try updating to the latest version and try again!"));
-        Console.ResetColor();
-        Console.WriteLine();
+        WriteOutput(() =>
+        {
+            Console.BackgroundColor = ConsoleColor.Red;
+            Console.ForegroundColor = ConsoleColor.White;
+            if (header is not null) Console.WriteLine(header);
+            Console.Write($"{(Config.DEBUG_LOG ? RedactSensitiveText(e.ToString()) : description)}{Environment.NewLine}");
+            if (ErrorText.SuggestsUpdate(e)) Console.Write(T("请尝试升级到最新版本后重试!", "Try updating to the latest version and try again!"));
+            Console.ResetColor();
+            Console.WriteLine();
+        });
         return description;
     }
 

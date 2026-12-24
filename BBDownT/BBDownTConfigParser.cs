@@ -18,17 +18,17 @@ internal static class BBDownTConfigParser
     internal const string ServerFileName = "BBDownT.Server.config";
 
     internal static bool HandleServerConfig(List<string> newArgsList, RootCommand rootCommand, string? commandName = null,
-        string? directory = null)
+        bool quiet = false, string? directory = null)
     {
-        if (HasExplicitPath(newArgsList)) return HandleConfig(newArgsList, rootCommand, commandName);
-        return new[] { ServerFileName, FileName }.All(name => HandleConfig(newArgsList, rootCommand, commandName,
+        if (HasExplicitPath(newArgsList)) return HandleConfig(newArgsList, rootCommand, commandName, quiet);
+        return new[] { ServerFileName, FileName }.All(name => HandleConfig(newArgsList, rootCommand, commandName, quiet,
             Path.Combine(directory ?? Program.APP_DIR, name)));
     }
 
     private static bool HasExplicitPath(List<string> arguments)
         => arguments.Any(argument => argument == "--config-file" || argument.StartsWith("--config-file=", StringComparison.Ordinal));
 
-    public static bool HandleConfig(List<string> newArgsList, RootCommand rootCommand, string? commandName = null,
+    public static bool HandleConfig(List<string> newArgsList, RootCommand rootCommand, string? commandName = null, bool quiet = false,
         string? defaultPath = null)
     {
         string? configPath = null;
@@ -49,7 +49,7 @@ internal static class BBDownTConfigParser
             }
             if (File.Exists(configPath))
             {
-                Log(T($"加载配置文件: {configPath}", $"Loaded config file: {configPath}"));
+                if (!quiet) Log(T($"加载配置文件: {configPath}", $"Loaded config file: {configPath}"));
                 var configLines = File.ReadAllLines(configPath)
                     .Select(line => line.Trim())
                     .Where(line => line.Length > 0 && !line.StartsWith('#'));
@@ -71,7 +71,7 @@ internal static class BBDownTConfigParser
                 }
                 var validationCommand = string.IsNullOrEmpty(commandName) ? "config-validation-placeholder" : commandName;
                 var configArgsArray = ArgumentsForCommand(entries,
-                        alias => !rootCommand.Parse([validationCommand, alias]).UnmatchedTokens.Contains(alias))
+                        alias => !rootCommand.Parse([validationCommand, alias]).UnmatchedTokens.Contains(alias), quiet)
                     .ToArray();
                 var configArgsResult = rootCommand.Parse([validationCommand, .. configArgsArray]);
                 if (configArgsResult.Errors.Any())
@@ -104,7 +104,7 @@ internal static class BBDownTConfigParser
                 }
 
                 //命令行的优先级>配置文件优先级
-                LogDebug(T("新的命令行参数: ", "Effective arguments: ") + CommandLineLogSanitizer.Format(newArgsList));
+                if (!quiet) LogDebug(T("新的命令行参数: ", "Effective arguments: ") + CommandLineLogSanitizer.Format(newArgsList));
             }
             return true;
         }
@@ -166,7 +166,7 @@ internal static class BBDownTConfigParser
 
     private static string[] WithValue(string alias, string value) => value.Length > 0 ? [$"{alias}={value}"] : [alias, value];
 
-    private static IEnumerable<string> ArgumentsForCommand(IEnumerable<ConfigEntry> entries, Func<string, bool> appliesToCommand)
+    private static IEnumerable<string> ArgumentsForCommand(IEnumerable<ConfigEntry> entries, Func<string, bool> appliesToCommand, bool quiet)
     {
         var keep = true;
         foreach (var entry in entries)
@@ -174,7 +174,7 @@ internal static class BBDownTConfigParser
             if (entry.Alias is not null)
             {
                 keep = appliesToCommand(entry.Alias);
-                if (!keep) LogDebug(T($"配置项 {CommandLineLogSanitizer.SanitizeText(entry.Alias)} 不适用于当前命令，已忽略", $"Ignored config option {CommandLineLogSanitizer.SanitizeText(entry.Alias)}: not valid for this command"));
+                if (!keep && !quiet) LogDebug(T($"配置项 {CommandLineLogSanitizer.SanitizeText(entry.Alias)} 不适用于当前命令，已忽略", $"Ignored config option {CommandLineLogSanitizer.SanitizeText(entry.Alias)}: not valid for this command"));
             }
             if (!keep) continue;
             foreach (var argument in entry.Arguments) yield return argument;

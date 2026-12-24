@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using BBDownT.Server;
 using static BBDownT.Core.Entity.Entity;
 
 namespace BBDownT;
@@ -9,6 +10,8 @@ public sealed class DownloadTask
 {
     private readonly object stateLock = new();
     private long? taskStartTime;
+    private int downloadIndex;
+    private int downloadCount;
 
     public DownloadTask(string aid, string url, long taskCreateTime)
         : this(Guid.NewGuid().ToString("N"), aid, url, taskCreateTime)
@@ -29,6 +32,10 @@ public sealed class DownloadTask
     public long TaskCreateTime { get; }
     internal Action<Page>? PageStarted { get; set; }
     internal Action<Page, DownloadPageOutcome, Exception?>? PageFinished { get; set; }
+    internal Action? Changed { get; set; }
+    internal Func<string, IDisposable>? Claim { get; set; }
+    internal TaskPart? Part { get; private set; }
+    internal double PartProgress { get; private set; }
 
     internal static double CalculateDownloadSpeed(double totalDownloadedBytes, long startedAt, long finishedAt)
     {
@@ -44,6 +51,7 @@ public sealed class DownloadTask
             Pic = pic;
             VideoPubTime = videoPubTime;
         }
+        Changed?.Invoke();
     }
 
     internal void SetAid(string aid)
@@ -51,6 +59,26 @@ public sealed class DownloadTask
         lock (stateLock)
         {
             Aid = aid;
+        }
+        Changed?.Invoke();
+    }
+
+    internal void StartPart(TaskPart? part)
+    {
+        lock (stateLock)
+        {
+            Part = part;
+            PartProgress = 0;
+            downloadCount = 0;
+        }
+        Changed?.Invoke();
+    }
+
+    internal void StartDownload(int index, int count)
+    {
+        lock (stateLock)
+        {
+            (downloadIndex, downloadCount) = (index, count);
         }
     }
 
@@ -68,6 +96,8 @@ public sealed class DownloadTask
         lock (stateLock)
         {
             Progress = ProgressBar.NormalizeProgress(progress);
+            if (downloadCount > 0 && Progress < 1)
+                PartProgress = Math.Max(PartProgress, (downloadIndex + Progress) / downloadCount);
         }
     }
 
@@ -94,6 +124,7 @@ public sealed class DownloadTask
         {
             SavePaths.Add(path);
         }
+        Changed?.Invoke();
     }
 
     internal void SetError(string error)
@@ -125,6 +156,8 @@ public sealed class DownloadTask
             return new DownloadTask(TaskId, Aid, Url, TaskCreateTime)
             {
                 taskStartTime = taskStartTime,
+                Part = Part,
+                PartProgress = PartProgress,
                 Title = Title,
                 Pic = Pic,
                 VideoPubTime = VideoPubTime,

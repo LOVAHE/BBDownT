@@ -148,7 +148,7 @@ internal static partial class TuiApp
             })).GetAwaiter().GetResult();
     }
 
-    private static async Task<(List<Subtitle>? Subtitles, List<ViewPoint> Points)> LoadDetailsAsync(MyOption option, Page page)
+    internal static async Task<(List<Subtitle>? Subtitles, List<ViewPoint> Points)> LoadDetailsAsync(MyOption option, Page page)
     {
         var subtitles = Task.Run(async () =>
         {

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.CommandLine;
 using System.CommandLine.Help;
 using System.CommandLine.Parsing;
@@ -125,7 +126,7 @@ internal static class CommandLineInvoker
     private static readonly Option<string> EpHost = Create<string>(["--ep-host"], T("指定BiliPlus EP host(用于代理api.bilibili.com/pgc/view/web/season, 大部分解析服务器不支持代理该接口)", "BiliPlus EP host (proxies api.bilibili.com/pgc/view/web/season; most parse servers don't support it)"));
     private static readonly Option<string> TvHost = Create<string>(["--tv-host"], T("自定义tv端接口请求Host(用于代理api.snm0516.aisee.tv)", "Custom TV API host (proxies api.snm0516.aisee.tv)"));
     private static readonly Option<string> Area = Create<string>(["--area"], T("(hk|tw|th) 使用BiliPlus时必选, 指定BiliPlus area", "(hk|tw|th) BiliPlus area, required with BiliPlus"));
-    private static readonly Option<string> ConfigFile = Create<string>(["--config-file"], T("读取指定的BBDownT本地配置文件(默认为: BBDownT.config)", "Read this BBDownT config file (default: BBDownT.config)"));//以下仅为兼容旧版本命令行, 不建议使用
+    internal static readonly Option<string> ConfigFile = Create<string>(["--config-file"], T("读取指定的BBDownT本地配置文件(默认为: BBDownT.config)", "Read this BBDownT config file (default: BBDownT.config)"));//以下仅为兼容旧版本命令行, 不建议使用
     private static readonly Option<string> Aria2cProxy = Create<string>(["--aria2c-proxy"], T("调用aria2c进行下载时的代理地址配置", "Proxy for aria2c downloads"), hidden: true);
     private static readonly Option<bool> OnlyHevc = Create<bool>(["--only-hevc", "-hevc"], T("只下载hevc编码", "Download HEVC only"), hidden: true);
     private static readonly Option<bool> OnlyAvc = Create<bool>(["--only-avc", "-avc"], T("只下载avc编码", "Download AVC only"), hidden: true);
@@ -148,9 +149,9 @@ internal static class CommandLineInvoker
 
     private static class MyOptionBinder
     {
-        internal static MyOption Bind(ParseResult parseResult)
+        internal static T Bind<T>(ParseResult parseResult) where T : MyOption, new()
         {
-            var option = new MyOption
+            var option = new T
             {
                 Url = parseResult.GetValue(Url)!,
                 EncodingPriorityFirst = CommandLineOptionOrder.EncodingPrecedesQuality(
@@ -227,6 +228,15 @@ internal static class CommandLineInvoker
             if (parseResult.GetResult(BandwithAscending) is { Implicit: false }) option.BandwithAscending = parseResult.GetValue(BandwithAscending)!;
             return option;
         }
+    }
+
+    internal static ServeRequestOptions? ReadTaskDefaults(ParseResult serveCommand, RootCommand rootCommand)
+    {
+        List<string> arguments = ["config-validation-placeholder"];
+        if (serveCommand.GetValue(ConfigFile) is { } path) arguments.Add($"--config-file={path}");
+        return BBDownTConfigParser.HandleServerConfig(arguments, rootCommand, quiet: true)
+            ? MyOptionBinder.Bind<ServeRequestOptions>(rootCommand.Parse(arguments))
+            : null;
     }
 
     public static RootCommand GetRootCommand(Func<MyOption, Task> action)
@@ -310,7 +320,7 @@ internal static class CommandLineInvoker
             if (option is HelpOption) option.Description = T("显示帮助", "Show help");
             else if (option is VersionOption) option.Description = T("显示版本", "Show version");
         }
-        rootCommand.SetAction(parseResult => action(MyOptionBinder.Bind(parseResult)));
+        rootCommand.SetAction(parseResult => action(MyOptionBinder.Bind<MyOption>(parseResult)));
 
         return rootCommand;
     }
