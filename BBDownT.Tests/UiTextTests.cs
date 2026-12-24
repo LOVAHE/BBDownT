@@ -135,6 +135,18 @@ public class UiTextTests
         }
     }
 
+    [Fact]
+    public void FindSetting_PrefersTheServerConfigOnlyWhenServing()
+    {
+        using var files = new MediaTestDirectory();
+        var shared = files.Write("BBDownT.config", "--ui-lang zh\n");
+        var server = files.Write("BBDownT.Server.config", "--ui-lang en\n");
+
+        Assert.Equal("en", UiText.FindSetting(["serve"], shared, server));
+        Assert.Equal("zh", UiText.FindSetting(["BV1xx"], shared, server));
+        Assert.Equal("zh", UiText.FindSetting(["serve"], shared, server + ".missing"));
+    }
+
     [Theory]
     [InlineData(new[] { "serve", "-l", "http://127.0.0.1:1" }, false)]
     [InlineData(new[] { "serve", "--ui-lang", "auto" }, false)]

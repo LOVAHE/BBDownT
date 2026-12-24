@@ -174,6 +174,25 @@ public class ConfigParserTests
         }
     }
 
+    [Fact]
+    public void ServerConfig_WinsOverTheSharedOne_UnlessAnotherFileIsNamed()
+    {
+        using var files = new MediaTestDirectory();
+        files.Write("BBDownT.Server.config", "--server-max-queue 5\n--api-token server\n");
+        files.Write("BBDownT.config", "--server-max-queue 9\n--listen http://127.0.0.1:1\n--api-token shared\n");
+        var named = files.Write("named.config", "--server-max-queue 7\n");
+        List<string> Merge(params string[] arguments)
+        {
+            List<string> merged = [.. arguments];
+            CaptureOutput(() => Assert.True(BBDownTConfigParser.HandleServerConfig(merged, CreateRootCommand(), "serve", directory: files.Root)));
+            return merged[arguments.Length..];
+        }
+
+        Assert.Equal(["--server-max-queue=5", "--api-token=server", "--listen=http://127.0.0.1:1"], Merge("serve"));
+        Assert.Equal(["--api-token=server", "--listen=http://127.0.0.1:1"], Merge("serve", "--server-max-queue=1"));
+        Assert.Equal(["--server-max-queue=7"], Merge("serve", "--config-file", named));
+    }
+
     private static string CaptureOutput(Action action)
     {
         var originalOutput = Console.Out;

@@ -14,19 +14,34 @@ namespace BBDownT;
 
 internal static class BBDownTConfigParser
 {
-    public static bool HandleConfig(List<string> newArgsList, RootCommand rootCommand, string? commandName = null)
+    internal const string FileName = "BBDownT.config";
+    internal const string ServerFileName = "BBDownT.Server.config";
+
+    internal static bool HandleServerConfig(List<string> newArgsList, RootCommand rootCommand, string? commandName = null,
+        string? directory = null)
+    {
+        if (HasExplicitPath(newArgsList)) return HandleConfig(newArgsList, rootCommand, commandName);
+        return new[] { ServerFileName, FileName }.All(name => HandleConfig(newArgsList, rootCommand, commandName,
+            Path.Combine(directory ?? Program.APP_DIR, name)));
+    }
+
+    private static bool HasExplicitPath(List<string> arguments)
+        => arguments.Any(argument => argument == "--config-file" || argument.StartsWith("--config-file=", StringComparison.Ordinal));
+
+    public static bool HandleConfig(List<string> newArgsList, RootCommand rootCommand, string? commandName = null,
+        string? defaultPath = null)
     {
         string? configPath = null;
         try
         {
             var inlineConfigPath = newArgsList
                 .FirstOrDefault(argument => argument.StartsWith("--config-file=", StringComparison.Ordinal));
-            var explicitPath = inlineConfigPath is not null || newArgsList.Contains("--config-file");
+            var explicitPath = HasExplicitPath(newArgsList);
             configPath = inlineConfigPath is not null
                 ? inlineConfigPath[(inlineConfigPath.IndexOf('=') + 1)..]
                 : explicitPath
                     ? newArgsList.ElementAt(newArgsList.IndexOf("--config-file") + 1)
-                    : Path.Combine(Program.APP_DIR, "BBDownT.config");
+                    : defaultPath ?? Path.Combine(Program.APP_DIR, FileName);
             if (explicitPath && !File.Exists(configPath))
             {
                 LogError(T($"配置文件不存在: {configPath}", $"Config file not found: {configPath}"));

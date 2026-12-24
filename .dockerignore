@@ -379,6 +379,7 @@ debug_*.json
 .git/
 **/*.data
 **/BBDownT.config
+**/BBDownT.Server.config
 **/BBDownT.archives
 **/BBDownT.web.json
 **/BBDownT.outputs

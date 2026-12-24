@@ -381,6 +381,7 @@ BBDownT.web.json
 # local credentials and downloads
 *.data
 BBDownT.config
+BBDownT.Server.config
 BBDownT.archives
 *.migrated-*
 /downloads/

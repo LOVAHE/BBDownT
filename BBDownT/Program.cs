@@ -67,7 +67,8 @@ partial class Program
 
     public static Task<int> Main(params string[] args)
     {
-        UiText.ApplyForCommandLine(args, Path.Combine(APP_DIR, "BBDownT.config"));
+        UiText.ApplyForCommandLine(args, Path.Combine(APP_DIR, BBDownTConfigParser.FileName),
+            Path.Combine(APP_DIR, BBDownTConfigParser.ServerFileName));
         if (args is not ["--update"])
         {
             Console.CancelKeyPress += Console_CancelKeyPress;
@@ -330,7 +331,7 @@ partial class Program
             if (commandLineResult.CommandResult.Command.Name.ToLower() == "serve")
             {
                 newArgsList.AddRange(args);
-                if (!BBDownTConfigParser.HandleConfig(newArgsList, rootCommand, "serve"))
+                if (!BBDownTConfigParser.HandleServerConfig(newArgsList, rootCommand, "serve"))
                 {
                     return 1;
                 }

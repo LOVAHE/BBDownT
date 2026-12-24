@@ -28,7 +28,7 @@ public static class UiText
         };
     }
 
-    public static string? FindSetting(IReadOnlyList<string> args, string defaultConfigPath)
+    public static string? FindSetting(IReadOnlyList<string> args, string defaultConfigPath, string? serverConfigPath = null)
     {
         string? fromArgs = null;
         string? configPath = null;
@@ -38,12 +38,14 @@ public static class UiText
             configPath = OptionValue(args, i, "--config-file") ?? configPath;
         }
         if (fromArgs is not null) return fromArgs;
+        if (configPath is null && serverConfigPath is not null && IsServe(args) && ReadConfig(serverConfigPath) is { } fromServer)
+            return fromServer;
         return ReadConfig(configPath ?? defaultConfigPath);
     }
 
-    public static void ApplyForCommandLine(IReadOnlyList<string> args, string defaultConfigPath)
+    public static void ApplyForCommandLine(IReadOnlyList<string> args, string defaultConfigPath, string? serverConfigPath = null)
     {
-        var setting = FindSetting(args, defaultConfigPath);
+        var setting = FindSetting(args, defaultConfigPath, serverConfigPath);
         var auto = setting is null || setting.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase);
         Apply(auto && IsServe(args) ? "zh" : setting);
     }
