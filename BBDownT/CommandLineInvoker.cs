@@ -134,6 +134,8 @@ internal static class CommandLineInvoker
                 $"Default: {Program.SinglePageDefaultSavePath}\r\n"));
         Add<string>(["--multi-file-pattern", "-M"], (option, value) => option.MultiFilePattern = value,
             T($"使用内置变量自定义多P存储文件名:\r\n\r\n默认为: {Program.MultiPageDefaultSavePath}\r\n", $"Custom file name for multi-part videos, using built-in variables:\r\n\r\nDefault: {Program.MultiPageDefaultSavePath}\r\n"));
+        Add<bool>(["--mtime"], (option, value) => option.UsePublishTime = value,
+            T("将文件的修改时间设为视频发布时间", "Set the modification time of saved files to the video's publish time"));
         Add<string>(["--select-page", "-p"], (option, value) => (option.SelectPage, option.SelectPageSpecified) = (value, true),
             T("选择指定分p或分p范围: (-p 8 或 -p 1,2 或 -p 3-5 或 -p ALL 或 -p LAST 或 -p 3,5,LATEST)", "Select parts or a range of parts: (-p 8, -p 1,2, -p 3-5, -p ALL, -p LAST or -p 3,5,LATEST)"));
         Add<string>(["--language"], (option, value) => option.Language = value,

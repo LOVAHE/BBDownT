@@ -42,6 +42,7 @@ partial class Program
         private readonly ProgressiveStreamSelection progressiveSelection = new();
         private readonly NodeChoice nodes = new();
         private readonly HashSet<string> recordedPaths = [];
+        private Exception? timeError;
         private bool selected; //用户是否已经手动选择过了轨道
         private Video? chosenVideo;
         private Audio? chosenAudio;
@@ -58,7 +59,13 @@ partial class Program
                 TimeSpan retryDelay;
                 try
                 {
-                    return await DownloadAsync();
+                    timeError = null;
+                    var outcome = await DownloadAsync();
+                    if (timeError is not null)
+                        throw new InvalidOperationException(T("无法设置文件时间", "Couldn't set the file time"), timeError);
+                    if (myOption.UsePublishTime && p.pubTime <= 0 && outcome is not (DownloadPageOutcome.InfoOnly or DownloadPageOutcome.Failed))
+                        LogWarn(T("B站没有提供发布时间，未修改文件时间", "Bilibili gave no publish time, so the file time wasn't changed"));
+                    return outcome;
                 }
                 catch (Exception ex) when (pageRetry.TryGetDelay(ex, out retryDelay))
                 {
@@ -130,7 +137,7 @@ partial class Program
                 return DownloadPageOutcome.Failed;
             }
 
-            if (outcome == DownloadPageOutcome.Completed) relatedTask?.AddSavePath(savePath);
+            if (outcome == DownloadPageOutcome.Completed) RecordSavePath(savePath);
             return outcome;
         }
 
@@ -241,7 +248,8 @@ partial class Program
             LogDebug("Format After: " + savePath);
 
             var cachedOutput = FindCachedOutput(selectedVideo, selectedAudio, requestedAudioLanguage);
-            if (await DownloadExclusiveArtifactsAsync(cachedOutput ?? savePath) is { } exclusiveOutcome) return exclusiveOutcome;
+            if (await DownloadExclusiveArtifactsAsync(cachedOutput ?? savePath, selectedVideo?.dur ?? selectedAudio?.dur ?? 0) is { } exclusiveOutcome)
+                return exclusiveOutcome;
 
             Log(T($"已选择的流:", $"Selected streams:"));
             PrintSelectedTrackInfo(selectedVideo, selectedAudio, p.dur);
@@ -270,7 +278,7 @@ partial class Program
             if (selectedAudio is null) audioPath = "";
             if (myOption.SkipMux)
             {
-                RecordDownloadedStreams(relatedTask, [videoPath, audioPath, .. audioMaterial.Select(material => material.path)]);
+                RecordStreams([videoPath, audioPath, .. audioMaterial.Select(material => material.path)]);
                 return DownloadPageOutcome.Partial;
             }
             return Mux(videoPath, audioPath, audioMaterial, useMp4box, selectedVideo?.codecs == "HEVC");
@@ -402,14 +410,14 @@ partial class Program
             using var output = ClaimOutput();
             savePath = ResolveOwnedOutput();
             var cachedOutput = FindCachedOutput(video, null, null);
-            if (await DownloadExclusiveArtifactsAsync(cachedOutput ?? savePath) is { } exclusiveOutcome) return exclusiveOutcome;
+            if (await DownloadExclusiveArtifactsAsync(cachedOutput ?? savePath, video?.dur ?? 0) is { } exclusiveOutcome) return exclusiveOutcome;
             if (cachedOutput is not null) return UseCachedOutput(cachedOutput);
 
             var mergedPath = await DownloadClipsAsync(clips, video);
             if (myOption.SkipMux)
             {
                 if (!IsUsableArtifact(mergedPath)) return DownloadPageOutcome.Failed;
-                RecordDownloadedStreams(relatedTask, mergedPath);
+                RecordStreams(mergedPath);
                 return DownloadPageOutcome.Partial;
             }
             return Mux(mergedPath, "", [], false, false);
@@ -456,7 +464,7 @@ partial class Program
         private DownloadPageOutcome UseCachedOutput(string cachedOutput)
         {
             Log(T($"{cachedOutput}已存在, 跳过下载...", $"{cachedOutput} already exists, skipping download..."));
-            relatedTask?.AddSavePath(cachedOutput);
+            RecordSavePath(cachedOutput);
             CleanUpPageFiles();
             return DownloadPageOutcome.AlreadyExists;
         }
@@ -504,14 +512,34 @@ partial class Program
 
         private void RecordSavePath(string path)
         {
+            SetPublishTime(path);
             if (recordedPaths.Add(path)) relatedTask?.AddSavePath(path);
         }
 
-        private async Task<DownloadPageOutcome?> DownloadExclusiveArtifactsAsync(string path)
+        private void RecordStreams(params string[] paths)
+        {
+            foreach (var path in paths.Concat(subtitleInfo.Select(subtitle => subtitle.path)).Append(coverPath)) SetPublishTime(path);
+            RecordDownloadedStreams(relatedTask, paths);
+        }
+
+        private void SetPublishTime(string path)
+        {
+            if (!myOption.UsePublishTime || p.pubTime <= 0 || !File.Exists(path)) return;
+            try
+            {
+                MediaOutput.SetTime(path, DateTimeOffset.FromUnixTimeSeconds(p.pubTime).UtcDateTime);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                timeError = ex;
+            }
+        }
+
+        private async Task<DownloadPageOutcome?> DownloadExclusiveArtifactsAsync(string path, int seconds)
         {
             if (settings.DownloadDanmaku)
             {
-                var saved = await DownloadDanmakuAsync(path);
+                var saved = await DownloadDanmakuAsync(path, Math.Max(seconds, p.dur));
                 if (myOption.DanmakuOnly)
                     return saved ? DownloadPageOutcome.ExclusiveArtifact : DownloadPageOutcome.Failed;
             }
@@ -544,12 +572,13 @@ partial class Program
             return DownloadPageOutcome.ExclusiveArtifact;
         }
 
-        private async Task<bool> DownloadDanmakuAsync(string path)
+        private async Task<bool> DownloadDanmakuAsync(string path, int seconds)
         {
             var xmlPath = Path.ChangeExtension(path, ".xml");
             var assPath = ResolveArtifact(Path.ChangeExtension(path, ".ass"));
             Log(T("正在下载弹幕Xml文件", "Downloading danmaku XML"));
             await DownloadFileAsync($"https://comment.bilibili.com/{p.cid}.xml", xmlPath, ArtifactDownloadConfig(myOption, relatedTask));
+            if (!myOption.UseIntlApi) await DanmakuSupplement.ApplyAsync(ResolveArtifact(xmlPath), p.cid, seconds);
             return await SaveDanmakuAsync(xmlPath, assPath, settings.DanmakuFormats, RecordSavePath);
         }
 

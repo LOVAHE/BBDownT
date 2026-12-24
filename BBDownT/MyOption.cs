@@ -51,6 +51,7 @@ internal class MyOption
     public bool SaveArchivesToFile { get; set; } = false;
     public string FilePattern { get; set; } = "";
     public string MultiFilePattern { get; set; } = "";
+    [JsonIgnore] public bool UsePublishTime { get; set; }
     public string SelectPage { get; set; } = "";
     internal bool SelectPageSpecified { get; set; }
     public string Language { get; set; } = "";

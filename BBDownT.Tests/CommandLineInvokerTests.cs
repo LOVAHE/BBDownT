@@ -42,6 +42,7 @@ public class CommandLineInvokerTests
         { "--allow-pcdn", null, nameof(MyOption.AllowPcdn), true },
         { "--file-pattern", "<bvid>", nameof(MyOption.FilePattern), "<bvid>" },
         { "--multi-file-pattern", "<bvid>/<pageNumber>", nameof(MyOption.MultiFilePattern), "<bvid>/<pageNumber>" },
+        { "--mtime", null, nameof(MyOption.UsePublishTime), true },
         { "--select-page", "2", nameof(MyOption.SelectPage), "2" },
         { "--language", "jpn", nameof(MyOption.Language), "jpn" },
         { "--audio-language", "en", nameof(MyOption.AudioLanguage), "en" },

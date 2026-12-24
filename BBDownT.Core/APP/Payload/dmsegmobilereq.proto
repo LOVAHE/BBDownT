@@ -1,0 +1,8 @@
+syntax = "proto2";
+option csharp_namespace = "BBDownT.Core.Protobuf";
+
+message DanmakuSegmentRequest {
+    optional int64 oid = 2;
+    optional int32 type = 3;
+    optional int64 segmentIndex = 4;
+}

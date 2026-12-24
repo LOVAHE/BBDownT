@@ -1,4 +1,5 @@
 ﻿using BBDownT.Core.Protobuf;
+using BBDownT.Core.Util;
 using Google.Protobuf;
 using System.Buffers.Binary;
 using System.IO.Compression;
@@ -70,6 +71,20 @@ static class AppHelper
 
         if (Config.DEBUG_LOG) LogDebug("PlayViewReplyPlain: {0}", resp);
         return ConvertToDashJson(resp);
+    }
+
+    internal static async Task<IEnumerable<DanmakuEntry>> FetchDanmakuAsync(string cid, int segment)
+    {
+        var request = new DanmakuSegmentRequest { Oid = Convert.ToInt64(cid), Type = 1, SegmentIndex = segment };
+        try
+        {
+            var data = await GetPostResponseAsync(BilibiliAppProtocol.DanmakuEndpoint, PackMessage(request.ToByteArray()), GetHeader());
+            return data.Length == 0 ? [] : DanmakuSegment.Parser.ParseFrom(ReadMessage(data)).Entries;
+        }
+        catch (BilibiliApiException ex) when (ex.Code == 2 && ex.Message.Contains("-304", StringComparison.Ordinal))
+        {
+            return [];
+        }
     }
 
     /// <summary>

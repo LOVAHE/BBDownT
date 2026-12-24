@@ -940,6 +940,7 @@ internal static partial class TuiApp
         new(T("下载", "Download"), T("保存位置", "Save to"), ["--work-dir"], "text", [], T("当前目录", "Current directory")),
         new(T("下载", "Download"), T("单 P 文件名", "Single-part file name"), ["--file-pattern", "-F"], "text", [], T("默认", "Default")),
         new(T("下载", "Download"), T("多 P 文件名", "Multi-part file name"), ["--multi-file-pattern", "-M"], "text", [], T("默认", "Default")),
+        new(T("下载", "Download"), T("文件时间", "File time"), ["--mtime"], "bool", Toggle(T("视频发布时间", "Video publish time"), T("下载时间", "Download time")), Default: "false"),
         new(T("下载", "Download"), T("分 P 间隔秒数", "Delay between parts"), ["--delay-per-page"], "text", [], T("不间隔", "None"),
             Validate: v => int.TryParse(v, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n) && n <= SpaceBatchDownload.MaxDelaySeconds
                 ? null : T("请输入整数秒数，比如 3", "Enter a whole number of seconds, e.g. 3")),

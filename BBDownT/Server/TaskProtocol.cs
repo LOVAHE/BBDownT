@@ -19,7 +19,7 @@ internal sealed record TaskEnvelope(
         => JsonSerializer.Serialize(new TaskEnvelope(id, parseOnly, UiText.English, debug, Config.ALLOW_INSECURE_TLS,
                 Config.COOKIE_ALLOWED_DOMAINS, Config.MAX_GRPC_MESSAGE_BYTES, request,
                 new HiddenOptions(request.EncodingPriorityFirst, request.SelectPageSpecified, request.RestrictedOutputRoot,
-                    request.SponsorServer, request.SponsorAction, request.SponsorCategories)),
+                    request.SponsorServer, request.SponsorAction, request.SponsorCategories, request.UsePublishTime)),
             TaskProtocolJsonContext.Default.TaskEnvelope);
 
     internal static TaskEnvelope Read(string line)
@@ -32,6 +32,7 @@ internal sealed record TaskEnvelope(
         request.SponsorServer = hidden.SponsorServer;
         request.SponsorAction = hidden.SponsorAction;
         request.SponsorCategories = hidden.SponsorCategories;
+        request.UsePublishTime = hidden.UsePublishTime;
         return envelope;
     }
 }
@@ -42,7 +43,8 @@ internal sealed record HiddenOptions(
     string? RestrictedOutputRoot,
     string? SponsorServer,
     string? SponsorAction,
-    string? SponsorCategories);
+    string? SponsorCategories,
+    bool UsePublishTime);
 
 internal sealed record TaskMessage(
     string? Claim = null,

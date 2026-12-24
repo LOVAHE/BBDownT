@@ -12,6 +12,9 @@ internal static class BilibiliAppProtocol
     public const string PgcPlayViewEndpoint =
         "https://app.bilibili.com/bilibili.pgc.gateway.player.v2.PlayURL/PlayView";
 
+    public const string DanmakuEndpoint =
+        "https://grpc.biliapi.net/bilibili.community.service.dm.v1.DM/DmSegMobile";
+
     public const string GrpcAuthority = "grpc.biliapi.net";
     public const long MaximumQuality = 129;
 }

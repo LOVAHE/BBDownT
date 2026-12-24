@@ -53,7 +53,21 @@ public class PageDownloadTests
         Assert.Equal(new[] { "localhost/80", "localhost/audio" }, requests.Distinct());
     }
 
-    private static async Task DownloadAsync(WebApplication server, MyOption option, TextReader input, Func<string, ParsedResult> fetch)
+    [Theory]
+    [InlineData(true, 1500000000, true)]
+    [InlineData(false, 1500000000, false)]
+    [InlineData(true, 0, false)]
+    public async Task PublishTime_IsAppliedToSavedFilesOnlyWhenRequestedAndKnown(bool enabled, long publishTime, bool applied)
+    {
+        await using var server = await StartServerAsync(new(), refusedHost: null);
+        var expected = DateTimeOffset.FromUnixTimeSeconds(1500000000).UtcDateTime;
+
+        await DownloadAsync(server, new MyOption { UsePublishTime = enabled }, TextReader.Null, _ => CreateTracks(server, "80"),
+            publishTime, path => Assert.Equal(applied, File.GetLastWriteTimeUtc(path) == expected));
+    }
+
+    private static async Task DownloadAsync(WebApplication server, MyOption option, TextReader input, Func<string, ParsedResult> fetch,
+        long publishTime = 0, Action<string>? check = null)
     {
         using var files = new MediaTestDirectory();
         files.CreateDirectory("1");
@@ -67,7 +81,7 @@ public class PageDownloadTests
         option.UposHost = $"localhost:{Port(server)}";
         var info = new VInfo
         {
-            Title = "Video", Desc = "", Pic = "", PubTime = 0, PagesInfo = [new Page(1, "1", "2", "9", "Part", 1, 0)]
+            Title = "Video", Desc = "", Pic = "", PubTime = 0, PagesInfo = [new Page(1, "1", "2", "9", "Part", 1, publishTime)]
         };
         var task = new DownloadTask("1", option.Url, 1);
         var previous = (Environment.CurrentDirectory, Console.In);
@@ -81,6 +95,7 @@ public class PageDownloadTests
             Assert.Equal(new[] { "1/1.P1.2.mp4", "1/1.P1.2.m4a" }, task.CreateSnapshot().SavePaths);
             Assert.Equal("data", File.ReadAllText(video));
             Assert.Equal("data", File.ReadAllText(audio));
+            Array.ForEach([video, audio], path => check?.Invoke(path));
         }
         finally
         {

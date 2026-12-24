@@ -1,0 +1,19 @@
+syntax = "proto2";
+option csharp_namespace = "BBDownT.Core.Protobuf";
+
+message DanmakuSegment {
+    repeated DanmakuEntry entries = 1;
+}
+
+message DanmakuEntry {
+    optional int64 id = 1;
+    optional int32 progress = 2;
+    optional int32 mode = 3;
+    optional int32 fontSize = 4;
+    optional uint32 color = 5;
+    optional string senderHash = 6;
+    optional string content = 7;
+    optional int64 sentAt = 8;
+    optional int32 weight = 9;
+    optional int32 pool = 11;
+}

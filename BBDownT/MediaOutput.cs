@@ -3,6 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using BBDownT.Core.Util;
 using static BBDownT.Core.UiText;
 
@@ -55,6 +56,23 @@ internal static class MediaOutput
         => ErrorText.Causes(error).Any(cause => cause.GetType() == typeof(IOException)
             && (OperatingSystem.IsWindows() ? cause.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021)
                 : cause.HResult == (OperatingSystem.IsLinux() ? 11 : 35)));
+
+    internal static void SetTime(string path, DateTime time)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.SetLastWriteTimeUtc(path, time);
+                if ((File.GetLastWriteTimeUtc(path) - time).Duration() <= TimeSpan.FromSeconds(2)) return;
+                throw new IOException(T($"磁盘不支持修改文件时间：{path}", $"The disk doesn't support changing file times: {path}"));
+            }
+            catch (Exception ex) when (attempt < 5 && ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(200);
+            }
+        }
+    }
 
     internal static void DeleteInput(string input, string destination)
     {
