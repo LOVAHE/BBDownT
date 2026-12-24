@@ -30,13 +30,12 @@ internal static class IntlCookieStore
     }
 
     internal static (string Cookie, string? FilePath) Load(
-        string currentCookie, string directory, bool international,
-        Func<string, bool>? exists = null, Func<string, string>? read = null)
+        string currentCookie, LoginFiles files, bool international)
     {
         if (!string.IsNullOrEmpty(currentCookie)) return (currentCookie, null);
-        var path = Path.Combine(directory, international ? FileName : "BBDownT.data");
-        if (!(exists ?? File.Exists)(path)) return ("", null);
-        var cookie = (read ?? File.ReadAllText)(path);
+        var path = files.Find(international ? FileName : "BBDownT.data");
+        if (path is null) return ("", null);
+        var cookie = File.ReadAllText(path);
         if (!international) return (cookie.Trim(), path);
         try
         {
@@ -48,9 +47,9 @@ internal static class IntlCookieStore
         }
     }
 
-    internal static Task SaveAsync(string directory, string input, Func<string, string, Task>? write = null)
+    internal static Task SaveAsync(LoginFiles files, string input)
     {
-        var cookie = Normalize(input);
-        return BBDownTLoginUtil.SaveLoginDataAsync(Path.Combine(directory, FileName), cookie, write);
+        files.Save(FileName, Normalize(input));
+        return Task.CompletedTask;
     }
 }

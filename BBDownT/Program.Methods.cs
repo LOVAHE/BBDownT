@@ -208,7 +208,7 @@ internal partial class Program
     /// </summary>
     private static string? LoadCredentials(MyOption myOption)
     {
-        var loaded = IntlCookieStore.Load(Config.COOKIE, APP_DIR, myOption.UseIntlApi);
+        var loaded = IntlCookieStore.Load(Config.COOKIE, LoginFiles.Default, myOption.UseIntlApi);
         string? webCookieFilePath = loaded.FilePath;
         if (webCookieFilePath is not null)
         {
@@ -216,21 +216,20 @@ internal partial class Program
             LogDebug(T("文件路径：{0}", "File path: {0}"), webCookieFilePath);
             Config.COOKIE = loaded.Cookie;
         }
-        if (!myOption.UseIntlApi && myOption.UseTvApi) LoadTokenFile(APP_DIR, "BBDownTTV.data");
-        if (!myOption.UseIntlApi && myOption.UseAppApi) LoadTokenFile(APP_DIR, "BBDownTApp.data");
+        if (!myOption.UseIntlApi && myOption.UseTvApi) LoadTokenFile(LoginFiles.Default, "BBDownTTV.data");
+        if (!myOption.UseIntlApi && myOption.UseAppApi) LoadTokenFile(LoginFiles.Default, "BBDownTApp.data");
 
         if (!string.IsNullOrEmpty(Config.COOKIE))
         {
-            AuthenticatedWebProfileStore.Configure(APP_DIR);
+            AuthenticatedWebProfileStore.Configure();
         }
 
         return webCookieFilePath;
     }
 
-    internal static void LoadTokenFile(string directory, string fileName)
+    internal static void LoadTokenFile(LoginFiles files, string fileName)
     {
-        var path = Path.Combine(directory, fileName);
-        if (!string.IsNullOrEmpty(Config.TOKEN) || !File.Exists(path)) return;
+        if (!string.IsNullOrEmpty(Config.TOKEN) || files.Find(fileName) is not { } path) return;
         Log(T("加载本地token...", "Loading saved token..."));
         LogDebug(T("文件路径：{0}", "File path: {0}"), path);
         Config.TOKEN = File.ReadAllText(path).Replace("access_token=", "").Trim();

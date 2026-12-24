@@ -527,35 +527,30 @@ public class IntlLoginTests
     [InlineData("")]
     [InlineData("bad-format-synthetic-secret")]
     [InlineData("intl_auth=synthetic-secret\nInjected: value")]
-    public async Task InvalidManualCookie_DoesNotOverwriteExistingInMemoryFile(string input)
+    public async Task InvalidManualCookie_DoesNotOverwriteTheExistingFile(string input)
     {
-        var old = "intl_auth=old-cookie";
-        var writes = 0;
+        using var directory = new MediaTestDirectory();
+        var path = directory.Write(IntlCookieStore.FileName, "intl_auth=old-cookie");
         var output = new List<string>();
 
         var exit = await BBDownTIntlLoginUtil.RunWithDependenciesAsync(true, null,
-            cookie => IntlCookieStore.SaveAsync("/in-memory", cookie, (_, content) =>
-            {
-                old = content;
-                writes++;
-                return Task.CompletedTask;
-            }), () => input, output.Add, _ => { }, _ => Task.CompletedTask);
+            cookie => IntlCookieStore.SaveAsync(new LoginFiles(directory.Root, ""), cookie),
+            () => input, output.Add, _ => { }, _ => Task.CompletedTask);
 
         Assert.Equal(1, exit);
-        Assert.Equal(0, writes);
-        Assert.Equal("intl_auth=old-cookie", old);
+        Assert.Equal("intl_auth=old-cookie", File.ReadAllText(path));
         Assert.DoesNotContain(output, line => line.Contains("synthetic-secret"));
     }
 
     [Fact]
-    public async Task InvalidCookieStoreSave_DoesNotInvokeWriter()
+    public async Task InvalidCookieStoreSave_WritesNothing()
     {
-        var writes = 0;
+        using var directory = new MediaTestDirectory();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => IntlCookieStore.SaveAsync("/in-memory", "invalid",
-            (_, _) => { writes++; return Task.CompletedTask; }));
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => IntlCookieStore.SaveAsync(new LoginFiles(directory.Root, ""), "invalid"));
 
-        Assert.Equal(0, writes);
+        Assert.Empty(Directory.GetFiles(directory.Root));
     }
 
     [Theory]
@@ -563,26 +558,23 @@ public class IntlLoginTests
     [InlineData(false, "BBDownT.data", "SESSDATA=synthetic-domestic")]
     public void CredentialLoading_IsolatesInternationalAndDomesticRealms(bool international, string filename, string expected)
     {
-        var files = new Dictionary<string, string>
-        {
-            [Path.Combine("/in-memory", "BBDownTIntl.data")] = "intl_auth=synthetic-intl",
-            [Path.Combine("/in-memory", "BBDownT.data")] = "SESSDATA=synthetic-domestic\r\n"
-        };
-        var reads = new List<string>();
+        using var directory = new MediaTestDirectory();
+        directory.Write("BBDownTIntl.data", "intl_auth=synthetic-intl");
+        directory.Write("BBDownT.data", "SESSDATA=synthetic-domestic\r\n");
 
-        var result = IntlCookieStore.Load("", "/in-memory", international, files.ContainsKey,
-            path => { reads.Add(path); return files[path]; });
+        var result = IntlCookieStore.Load("", new LoginFiles(directory.Root, ""), international);
 
         Assert.Equal(expected, result.Cookie);
-        Assert.Equal(Path.Combine("/in-memory", filename), result.FilePath);
-        Assert.Equal(result.FilePath, Assert.Single(reads));
+        Assert.Equal(Path.Combine(directory.Root, filename), result.FilePath);
     }
 
     [Fact]
-    public void ExplicitCookie_OverridesSavedCredentialWithoutReadingFiles()
+    public void ExplicitCookie_OverridesTheSavedCredential()
     {
-        var result = IntlCookieStore.Load("intl_auth=explicit", "/in-memory", true,
-            _ => throw new Exception("No lookup expected"), _ => throw new Exception("No read expected"));
+        using var directory = new MediaTestDirectory();
+        directory.Write("BBDownTIntl.data", "intl_auth=saved");
+
+        var result = IntlCookieStore.Load("intl_auth=explicit", new LoginFiles(directory.Root, ""), true);
 
         Assert.Equal("intl_auth=explicit", result.Cookie);
         Assert.Null(result.FilePath);
@@ -593,8 +585,11 @@ public class IntlLoginTests
     [InlineData("synthetic-secret-without-pairs")]
     public void InvalidSavedIntlCookie_PointsAtTheFile(string content)
     {
-        var error = Assert.Throws<ArgumentException>(() => IntlCookieStore.Load("", "/in-memory", true,
-            _ => true, _ => content));
+        using var directory = new MediaTestDirectory();
+        directory.Write("BBDownTIntl.data", content);
+
+        var error = Assert.Throws<ArgumentException>(
+            () => IntlCookieStore.Load("", new LoginFiles(directory.Root, ""), true));
 
         Assert.Equal("BBDownTIntl.data内容无效，请重新执行loginintl", error.Message);
         Assert.Null(error.InnerException);
@@ -603,14 +598,13 @@ public class IntlLoginTests
     [Fact]
     public void MissingIntlCookie_DoesNotFallbackToDomesticFile()
     {
-        var lookups = new List<string>();
-        var result = IntlCookieStore.Load("", "/in-memory", true,
-            path => { lookups.Add(path); return path.EndsWith("/BBDownT.data"); },
-            _ => throw new Exception("No domestic read expected"));
+        using var directory = new MediaTestDirectory();
+        directory.Write("BBDownT.data", "SESSDATA=synthetic-domestic");
+
+        var result = IntlCookieStore.Load("", new LoginFiles(directory.Root, ""), true);
 
         Assert.Equal("", result.Cookie);
         Assert.Null(result.FilePath);
-        Assert.Equal(Path.Combine("/in-memory", "BBDownTIntl.data"), Assert.Single(lookups));
     }
 
     [Theory]
@@ -853,7 +847,6 @@ public class IntlLoginTests
     [InlineData(false, "IOException")]
     public async Task SaveFailure_HasFixedStageAndCategory(bool permission, string category)
     {
-        var path = Path.Combine("/in-memory", IntlCookieStore.FileName);
         var attempts = 0;
         var diagnostics = new List<string>();
         var output = new List<string>();
@@ -861,13 +854,12 @@ public class IntlLoginTests
             : new IOException("synthetic-secret-path");
 
         var exit = await BBDownTIntlLoginUtil.RunWithDependenciesAsync(true, null,
-            cookie => IntlCookieStore.SaveAsync("/in-memory", cookie, (destination, content) =>
+            cookie =>
             {
-                Assert.Equal(path, destination);
-                Assert.Equal("auth=synthetic-secret-cookie", content);
+                Assert.Equal("auth=synthetic-secret-cookie", cookie);
                 attempts++;
                 return Task.FromException(failure);
-            }), () => "auth=synthetic-secret-cookie", output.Add,
+            }, () => "auth=synthetic-secret-cookie", output.Add,
             _ => throw new Exception("No QR expected"), _ => Task.CompletedTask, diagnostic: diagnostics.Add);
 
         Assert.Equal(1, exit);
@@ -889,7 +881,7 @@ public class IntlLoginTests
         {
             File.SetUnixFileMode(files.Root, UnixFileMode.UserRead | UnixFileMode.UserExecute);
             await Assert.ThrowsAsync<UnauthorizedAccessException>(
-                () => IntlCookieStore.SaveAsync(files.Root, "auth=synthetic-cookie"));
+                () => IntlCookieStore.SaveAsync(new LoginFiles(files.Root, ""), "auth=synthetic-cookie"));
         }
         finally
         {

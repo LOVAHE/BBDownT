@@ -15,10 +15,10 @@ internal static class BBDownTIntlLoginUtil
     {
         try
         {
-            if (!importCookie) AuthenticatedWebProfileStore.Configure(Program.APP_DIR);
+            if (!importCookie) AuthenticatedWebProfileStore.Configure();
             using var client = importCookie ? null : new IntlLoginClient();
             return await RunWithDependenciesAsync(importCookie, client,
-                cookie => IntlCookieStore.SaveAsync(Program.APP_DIR, cookie), ReadHiddenCookie,
+                cookie => IntlCookieStore.SaveAsync(LoginFiles.Default, cookie), ReadHiddenCookie,
                 Console.WriteLine, BBDownTLoginUtil.PrintQrCode, Task.Delay);
         }
         catch (Exception error)

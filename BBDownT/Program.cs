@@ -4,6 +4,7 @@ using System.CommandLine;
 using System.CommandLine.Parsing;
 using System.IO;
 using System.Net;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using static BBDownT.Core.Entity.Entity;
@@ -63,9 +64,22 @@ partial class Program
         Environment.Exit(130);
     }
 
+    private static void UseUtf8Output()
+    {
+        try
+        {
+            var original = Console.OutputEncoding;
+            Console.OutputEncoding = new UTF8Encoding(false);
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => Console.OutputEncoding = original;
+        }
+        catch (IOException) { }
+    }
+
     public static Task<int> Main(params string[] args)
     {
         if (args is [TaskProcess.Argument]) return TaskWorker.RunAsync();
+        if (OperatingSystem.IsWindows() && (TuiApp.CanRun(args) || Console.OutputEncoding.CodePage is not (936 or 54936 or 65001)))
+            UseUtf8Output();
         UiText.ApplyForCommandLine(args, Path.Combine(APP_DIR, BBDownTConfigParser.FileName),
             Path.Combine(APP_DIR, BBDownTConfigParser.ServerFileName));
         if (args is not ["--update"])

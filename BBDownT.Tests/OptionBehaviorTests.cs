@@ -74,8 +74,8 @@ public class OptionBehaviorTests
             File.WriteAllText(Path.Combine(directory, "BBDownTApp.data"), "access_token=app-token");
             Config.TOKEN = "";
 
-            Program.LoadTokenFile(directory, "BBDownTTV.data");
-            Program.LoadTokenFile(directory, "BBDownTApp.data");
+            Program.LoadTokenFile(new LoginFiles(directory, ""), "BBDownTTV.data");
+            Program.LoadTokenFile(new LoginFiles(directory, ""), "BBDownTApp.data");
 
             Assert.Equal("tv-token", Config.TOKEN);
         }

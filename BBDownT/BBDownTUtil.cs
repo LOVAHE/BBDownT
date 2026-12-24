@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.Specialized;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -51,165 +50,100 @@ static partial class BBDownTUtil
     internal static async Task<string> GetAvIdAsync(string input, Func<string, Task<string>> fetchLocation)
     {
         if (IntlBangumiUrl.TryParse(input, out var internationalId)) return internationalId;
-        var avid = input;
         if (input.StartsWith("http", StringComparison.OrdinalIgnoreCase))
         {
             input = await ResolveShortLinkAsync(input, fetchLocation);
-            if (IntlBangumiUrl.TryParse(input, out internationalId))
-            {
-                avid = internationalId;
-            }
-            else if (input.Contains("video/av"))
-            {
-                avid = AvRegex().Match(input).Groups[1].Value;
-            }
-            else if (input.ToLower().Contains("video/bv"))
-            {
-                avid = GetAidByBV(BVRegex().Match(input).Groups[1].Value);
-            }
-            else if (input.Contains("/cheese/"))
-            {
-                string epId = "";
-                if (input.Contains("/ep"))
-                {
-                    epId = EpRegex().Match(input).Groups[1].Value;
-                }
-                else if (input.Contains("/ss"))
-                {
-                    epId = await GetEpidBySSIdAsync(SsRegex().Match(input).Groups[1].Value);
-                }
-                avid = $"cheese:{epId}";
-            }
-            else if (input.Contains("/ep"))
-            {
-                string epId = EpRegex().Match(input).Groups[1].Value;
-                avid = $"ep:{epId}";
-            }
-            else if (input.Contains("/ss"))
-            {
-                string epId = await GetEpIdByBangumiSSIdAsync(SsRegex().Match(input).Groups[1].Value);
-                avid = $"ep:{epId}";
-            }
-            else if (input.Contains("/medialist/") && input.Contains("business_id=") && input.Contains("business=space_collection")) // 列表类型是合集
-            {
-                string bizId = GetQueryString("business_id", input);
-                avid = $"listBizId:{bizId}";
-            }
-            else if (input.Contains("/medialist/") && input.Contains("business_id=") && input.Contains("business=space_series")) // 列表类型是系列
-            {
-                string bizId = GetQueryString("business_id", input);
-                avid = $"seriesBizId:{bizId}";
-            }
-            else if (input.Contains("/channel/collectiondetail?sid="))
-            {
-                string bizId = GetQueryString("sid", input);
-                avid = $"listBizId:{bizId}";
-            }
-            else if (input.Contains("/channel/seriesdetail?sid="))
-            {
-                string bizId = GetQueryString("sid", input);
-                avid = $"seriesBizId:{bizId}";
-            }
+            return IntlBangumiUrl.TryParse(input, out internationalId)
+                ? internationalId
+                : await GetIdFromUrlAsync(input, fetchLocation);
+        }
+        if (input.ToLower().StartsWith("bv")) return await FixAvidAsync(GetAidByBV(input[3..]), fetchLocation);
+        if (input.ToLower().StartsWith("av")) return await FixAvidAsync(input.ToLower()[2..], fetchLocation);
+        if (input.StartsWith("cheese/")) return await GetCheeseIdAsync(input); // ^cheese/(ep|ss)\d+ 格式
+        if (input.StartsWith("ep")) return $"ep:{input[2..]}";
+        if (input.StartsWith("ss")) return $"ep:{await GetEpIdByBangumiSSIdAsync(input[2..])}";
+        if (input.StartsWith("md")) return $"ep:{await GetEpIdByMDAsync(MdRegex().Match(input).Groups[1].Value)}";
+        throw new Exception(T("输入有误", "Invalid input"));
+    }
+
+    private static async Task<string> GetIdFromUrlAsync(string input, Func<string, Task<string>> fetchLocation)
+    {
+        if (input.Contains("video/av"))
+            return await FixAvidAsync(AvRegex().Match(input).Groups[1].Value, fetchLocation);
+        if (input.ToLower().Contains("video/bv"))
+            return await FixAvidAsync(GetAidByBV(BVRegex().Match(input).Groups[1].Value), fetchLocation);
+        if (input.Contains("/cheese/")) return await GetCheeseIdAsync(input);
+        if (input.Contains("/ep")) return $"ep:{EpRegex().Match(input).Groups[1].Value}";
+        if (input.Contains("/ss"))
+            return $"ep:{await GetEpIdByBangumiSSIdAsync(SsRegex().Match(input).Groups[1].Value)}";
+
+        if (input.Contains("/medialist/") && input.Contains("business_id="))
+        {
+            string bizId = GetQueryString("business_id", input);
+            if (input.Contains("business=space_collection")) return $"listBizId:{bizId}"; // 列表类型是合集
+            if (input.Contains("business=space_series")) return $"seriesBizId:{bizId}"; // 列表类型是系列
+        }
+        if (input.Contains("/channel/collectiondetail?sid=")) return $"listBizId:{GetQueryString("sid", input)}";
+        if (input.Contains("/channel/seriesdetail?sid=")) return $"seriesBizId:{GetQueryString("sid", input)}";
+
+        if (input.Contains("/space.bilibili.com/"))
+        {
             // 新版个人空间合集/系列链接兼容：
             // 例如：
             //   合集: https://space.bilibili.com/392959666/lists/1560264?type=season
             //   系列: https://space.bilibili.com/392959666/lists/1560264?type=series
-            else if (input.Contains("/space.bilibili.com/") && input.Contains("/lists/"))
+            if (input.Contains("/lists/"))
             {
-                var type = GetQueryString("type", input).ToLower();
                 // path 最后一个 / 后到 ? 前即为 sid
                 var path = input.Split('?', '#')[0];
                 var sidPart = path[(path.LastIndexOf('/') + 1)..];
+                // 未知类型按合集处理，至少不会识别失败
+                return GetQueryString("type", input).ToLower() == "series" ? $"seriesBizId:{sidPart}" : $"listBizId:{sidPart}";
+            }
 
-                if (type == "season")
-                {
-                    avid = $"listBizId:{sidPart}";
-                }
-                else if (type == "series")
-                {
-                    avid = $"seriesBizId:{sidPart}";
-                }
-                else
-                {
-                    // 未知类型按合集处理，至少不会识别失败
-                    avid = $"listBizId:{sidPart}";
-                }
-            }
-            else if (input.Contains("/space.bilibili.com/") && input.Contains("/favlist"))
-            {
-                string mid = UidRegex().Match(input).Groups[1].Value;
-                string fid = GetQueryString("fid", input);
-                avid = $"favId:{fid}:{mid}";
-            }
-            else if (input.Contains("/space.bilibili.com/"))
-            {
-                string mid = UidRegex().Match(input).Groups[1].Value;
-                avid = $"mid:{mid}";
-            }
-            else if (input.Contains("ep_id="))
-            {
-                string epId = GetQueryString("ep_id", input);
-                avid = $"ep:{epId}";
-            }
-            else if (BangumiMdRegex().Match(input).Success)
-            {
-                string mdId = BangumiMdRegex().Match(input).Groups[1].Value;
-                string epId = await GetEpIdByMDAsync(mdId);
-                avid = $"ep:{epId}";
-            }
-            else
-            {
-                if (!IsBilibiliUrl(input)) throw new Exception(T("输入有误", "Invalid input"));
-                string web = await GetWebSourceAsync(input);
-                Regex regex = StateRegex();
-                string json = regex.Match(web).Groups[1].Value;
-                using var jDoc = JsonDocument.Parse(json);
-                string epId = jDoc.RootElement.GetProperty("epList").EnumerateArray().First().GetProperty("id").ToString();
-                avid = $"ep:{epId}";
-            }
+            string mid = UidRegex().Match(input).Groups[1].Value;
+            if (!input.Contains("/favlist")) return $"mid:{mid}";
+            string query = input.Split('#')[0];
+            string fid = GetQueryString("fid", query);
+            string sid = GetQueryString("sid", query);
+            if (fid.Length == 0) return sid.Length > 0 ? $"listBizId:{sid}" : $"favId::{mid}";
+            return GetQueryString("ctype", query) == "21" ? $"listBizId:{fid}" : $"favId:{fid}:{mid}";
         }
-        else if (input.ToLower().StartsWith("bv"))
-        {
-            avid = GetAidByBV(input[3..]);
-        }
-        else if (input.ToLower().StartsWith("av")) // av
-        {
-            avid = input.ToLower()[2..];
-        }
-        else if (input.StartsWith("cheese/")) // ^cheese/(ep|ss)\d+ 格式
-        {
-            string epId = "";
-            if (input.Contains("/ep"))
-            {
-                epId = EpRegex().Match(input).Groups[1].Value;
-            }
-            else if (input.Contains("/ss"))
-            {
-                epId = await GetEpidBySSIdAsync(SsRegex().Match(input).Groups[1].Value);
-            }
-            avid = $"cheese:{epId}";
-        }
-        else if (input.StartsWith("ep"))
-        {
-            string epId = input[2..];
-            avid = $"ep:{epId}";
-        }
-        else if (input.StartsWith("ss"))
-        {
-            string epId = await GetEpIdByBangumiSSIdAsync(input[2..]);
-            avid = $"ep:{epId}";
-        }
-        else if (input.StartsWith("md"))
-        {
-            string mdId = MdRegex().Match(input).Groups[1].Value;
-            string epId = await GetEpIdByMDAsync(mdId);
-            avid = $"ep:{epId}";
-        }
-        else
-        {
-            throw new Exception(T("输入有误", "Invalid input"));
-        }
-        return await FixAvidAsync(avid, fetchLocation);
+
+        if (input.Contains("ep_id=")) return $"ep:{GetQueryString("ep_id", input)}";
+        if (BangumiMdRegex().Match(input) is { Success: true } media)
+            return $"ep:{await GetEpIdByMDAsync(media.Groups[1].Value)}";
+
+        if (!IsBilibiliUrl(input)) throw new Exception(T("输入有误", "Invalid input"));
+        var uri = new Uri(input);
+        if (uri.Host is "www.bilibili.com" or "m.bilibili.com" or "bilibili.com" && uri.AbsolutePath.StartsWith("/list/"))
+            return await GetIdFromListUrlAsync(uri, fetchLocation);
+
+        string web = await GetWebSourceAsync(input);
+        using var jDoc = JsonDocument.Parse(StateRegex().Match(web).Groups[1].Value);
+        return $"ep:{jDoc.RootElement.GetProperty("epList").EnumerateArray().First().GetProperty("id")}";
+    }
+
+    private static async Task<string> GetIdFromListUrlAsync(Uri uri, Func<string, Task<string>> fetchLocation)
+    {
+        string bvid = GetQueryString("bvid", uri.Query);
+        if (bvid.Length > 0)
+            return await FixAvidAsync(GetAidByBV(BVRegex().Match(bvid).Groups[1].Value), fetchLocation);
+
+        var list = ListPathRegex().Match(uri.AbsolutePath);
+        if (!list.Success) throw new Exception(T("输入有误", "Invalid input"));
+        string id = list.Groups[2].Value;
+        if (list.Groups[1].Success) return $"favId:{id}:";
+        string sid = GetQueryString("sid", uri.Query);
+        return sid.Length > 0 ? $"seriesBizId:{sid}" : $"mid:{id}";
+    }
+
+    private static async Task<string> GetCheeseIdAsync(string input)
+    {
+        string epId = "";
+        if (input.Contains("/ep")) epId = EpRegex().Match(input).Groups[1].Value;
+        else if (input.Contains("/ss")) epId = await GetEpidBySSIdAsync(SsRegex().Match(input).Groups[1].Value);
+        return $"cheese:{epId}";
     }
 
     internal static Task<string> ResolveShortLinkAsync(string input)
@@ -282,8 +216,6 @@ static partial class BBDownTUtil
     /// <summary>
     /// 通过avid检测是否为版权内容, 如果是的话返回ep:xx格式
     /// </summary>
-    /// <param name="avid"></param>
-    /// <returns></returns>
     private static async Task<string> FixAvidAsync(string avid, Func<string, Task<string>> fetchLocation)
     {
         if (!avid.All(char.IsDigit))
@@ -371,8 +303,6 @@ static partial class BBDownTUtil
     /// <summary>
     /// 输入一堆已存在的文件, 合并到新文件
     /// </summary>
-    /// <param name="files"></param>
-    /// <param name="outputFilePath"></param>
     public static void CombineMultipleFilesIntoSingleFile(string[] files, string outputFilePath)
     {
         if (files.Length == 0) return;
@@ -408,7 +338,6 @@ static partial class BBDownTUtil
     /// </summary>
     /// <param name="name">参数名称</param>
     /// <param name="url">url字符串</param>
-    /// <returns></returns>
     public static string GetQueryString(string name, string url)
     {
         Regex re = QueryRegex();
@@ -432,59 +361,39 @@ static partial class BBDownTUtil
             .Select(s => s[random.Next(s.Length)]).ToArray());
     }
 
-    //https://stackoverflow.com/a/45088333
-    public static string ToQueryString(NameValueCollection nameValueCollection)
+    internal static Dictionary<string, string> GetTVLoginParms(
+        string deviceId, string buvid, string fingerprint, string authCode, string ts)
     {
-        NameValueCollection httpValueCollection = HttpUtility.ParseQueryString(string.Empty);
-        httpValueCollection.Add(nameValueCollection);
-        return httpValueCollection.ToString()!;
-    }
-
-    public static Dictionary<string, string> ToDictionary(this NameValueCollection nameValueCollection)
-    {
-        var dict = new Dictionary<string, string>();
-        foreach (var key in nameValueCollection.AllKeys)
+        var parms = new Dictionary<string, string>
         {
-            dict[key!] = nameValueCollection[key]!;
-        }
-        return dict;
-    }
-
-    public static NameValueCollection GetTVLoginParms()
-    {
-        NameValueCollection sb = new();
-        DateTime now = DateTime.Now;
-        string deviceId = GetRandomString(20);
-        string buvid = GetRandomString(37);
-        string fingerprint = $"{now:yyyyMMddHHmmssfff}{GetRandomString(45)}";
-        sb.Add("appkey", AppKeys.TvAndroid.Key);
-        sb.Add("auth_code", "");
-        sb.Add("bili_local_id", deviceId);
-        sb.Add("build", "102801");
-        sb.Add("buvid", buvid);
-        sb.Add("channel", "master");
-        sb.Add("device", "OnePlus");
-        sb.Add($"device_id", deviceId);
-        sb.Add("device_name", "OnePlus7TPro");
-        sb.Add("device_platform", "Android10OnePlusHD1910");
-        sb.Add($"fingerprint", fingerprint);
-        sb.Add($"guid", buvid);
-        sb.Add($"local_fingerprint", fingerprint);
-        sb.Add($"local_id", buvid);
-        sb.Add("mobi_app", "android_tv_yst");
-        sb.Add("networkstate", "wifi");
-        sb.Add("platform", "android");
-        sb.Add("sys_ver", "29");
-        sb.Add($"ts", AppKeys.UnixSeconds());
-        sb.Add($"sign", AppKeys.TvAndroid.Sign(ToQueryString(sb)));
-
-        return sb;
+            ["appkey"] = AppKeys.TvAndroid.Key,
+            ["auth_code"] = authCode,
+            ["bili_local_id"] = deviceId,
+            ["build"] = "102801",
+            ["buvid"] = buvid,
+            ["channel"] = "master",
+            ["device"] = "OnePlus",
+            ["device_id"] = deviceId,
+            ["device_name"] = "OnePlus7TPro",
+            ["device_platform"] = "Android10OnePlusHD1910",
+            ["fingerprint"] = fingerprint,
+            ["guid"] = buvid,
+            ["local_fingerprint"] = fingerprint,
+            ["local_id"] = buvid,
+            ["mobi_app"] = "android_tv_yst",
+            ["networkstate"] = "wifi",
+            ["platform"] = "android",
+            ["sys_ver"] = "29",
+            ["ts"] = ts
+        };
+        parms["sign"] = AppKeys.TvAndroid.Sign(string.Join('&',
+            parms.Select(parm => $"{parm.Key}={HttpUtility.UrlEncode(parm.Value)}")));
+        return parms;
     }
 
     /// <summary>
     /// 检测ffmpeg是否识别杜比视界
     /// </summary>
-    /// <returns></returns>
     public static bool CheckFFmpegDOVI()
     {
         try
@@ -515,9 +424,6 @@ static partial class BBDownTUtil
     /// <summary>
     /// 获取章节信息
     /// </summary>
-    /// <param name="cid"></param>
-    /// <param name="aid"></param>
-    /// <returns></returns>
     public static async Task<List<ViewPoint>> FetchPointsAsync(string cid, string aid)
     {
         var ponints = new List<ViewPoint>();
@@ -546,8 +452,6 @@ static partial class BBDownTUtil
     /// <summary>
     /// 生成metadata文件, 用于ffmpeg混流章节信息
     /// </summary>
-    /// <param name="points"></param>
-    /// <returns></returns>
     public static string GetFFmpegMetaString(List<ViewPoint> points)
     {
         StringBuilder sb = new();
@@ -580,8 +484,6 @@ static partial class BBDownTUtil
     /// <summary>
     /// 生成metadata文件, 用于mp4box混流章节信息
     /// </summary>
-    /// <param name="points"></param>
-    /// <returns></returns>
     public static string GetMp4boxMetaString(List<ViewPoint> points)
     {
         StringBuilder sb = new();
@@ -627,6 +529,8 @@ static partial class BBDownTUtil
     private static partial Regex SsRegex();
     [GeneratedRegex(@"space\.bilibili\.com/(\d+)")]
     private static partial Regex UidRegex();
+    [GeneratedRegex("^/list/(ml)?([0-9]+)/?$")]
+    private static partial Regex ListPathRegex();
     [GeneratedRegex("bangumi/media/md(\\d+)")]
     private static partial Regex BangumiMdRegex();
     [GeneratedRegex(@"window.__INITIAL_STATE__=([\s\S].*?);\(function\(\)")]

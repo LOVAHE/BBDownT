@@ -1,6 +1,6 @@
 using System;
 using System.IO;
-using System.Net;
+using System.Linq;
 using System.Net.Http;
 using System.Security.Authentication;
 using System.Text.Json;
@@ -21,8 +21,8 @@ internal sealed class PageDownloadRetry
     internal bool TryGetDelay(Exception error, out TimeSpan delay)
     {
         delay = default;
-        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
-            if (cause is SubtitleUnavailableException) return false;
+        var causes = ErrorText.Causes(error).ToArray();
+        if (causes.Any(cause => cause is SubtitleUnavailableException)) return false;
         if (IsNetworkFailure(error))
         {
             if (networkRetries >= NetworkDelays.Length) return false;
@@ -33,22 +33,16 @@ internal sealed class PageDownloadRetry
         // Preserve the legacy short reparse budget for 403/404. These statuses
         // alone cannot distinguish an unusable media URL from denied access;
         // the transport layer must still fail without retrying that same URL.
-        var reparseHttpFailure = false;
-        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
-            if (cause is HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.NotFound })
-                reparseHttpFailure = true;
+        var reparseHttpFailure = BBDownTDownloadUtil.IsRefused(error);
 
         // Invalid options, malformed data, unsupported transports, explicit
         // cancellation and local storage failures cannot be cured by waiting.
-        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
-        {
-            if (cause is AudioLanguageUnavailableException or IntlApiException or BilibiliApiException
-                or ArgumentException or NotSupportedException or UnauthorizedAccessException
-                or InvalidDataException or JsonException or AuthenticationException or OperationCanceledException
-                or OutOfMemoryException or AccessViolationException)
-                return false;
-            if ((cause is IOException or HttpRequestException) && !reparseHttpFailure) return false;
-        }
+        if (causes.Any(cause => cause is AudioLanguageUnavailableException or IntlApiException or BilibiliApiException
+            or ArgumentException or NotSupportedException or UnauthorizedAccessException
+            or InvalidDataException or JsonException or AuthenticationException or OperationCanceledException
+            or OutOfMemoryException or AccessViolationException))
+            return false;
+        if (!reparseHttpFailure && causes.Any(cause => cause is IOException or HttpRequestException)) return false;
         if (otherRetries >= 2) return false;
         otherRetries++;
         delay = TimeSpan.FromSeconds(3);
@@ -56,10 +50,7 @@ internal sealed class PageDownloadRetry
     }
 
     internal static bool IsNetworkFailure(Exception error)
-    {
-        if (NetworkRetry.IsTransient(error)) return true;
-        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
-            if (cause is BilibiliApiException api) return BilibiliApi.IsRateLimited(api.Code);
-        return false;
-    }
+        => NetworkRetry.IsTransient(error)
+            || (ErrorText.Causes(error).OfType<BilibiliApiException>().FirstOrDefault() is { } api
+                && BilibiliApi.IsRateLimited(api.Code));
 }

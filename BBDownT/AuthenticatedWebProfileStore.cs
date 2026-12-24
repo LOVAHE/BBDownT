@@ -12,20 +12,19 @@ internal static partial class AuthenticatedWebProfileStore
 {
     internal const string FileName = "BBDownT.web.json";
 
-    internal static void Configure(string directory)
+    internal static void Configure()
     {
         if (!HTTPUtil.IsAutomaticUserAgent) return;
 
-        var profile = LoadOrCreate(directory);
+        var profile = LoadOrCreate(LoginFiles.Default);
         HTTPUtil.ConfigureAuthenticatedBrowserProfile(
             profile,
-            updated => Save(directory, updated));
+            updated => Save(LoginFiles.Default, updated));
     }
 
-    internal static BrowserRequestProfile LoadOrCreate(string directory)
+    internal static BrowserRequestProfile LoadOrCreate(LoginFiles files)
     {
-        var path = Path.Combine(directory, FileName);
-        if (File.Exists(path))
+        if (files.Find(FileName) is { } path)
         {
             try
             {
@@ -49,7 +48,7 @@ internal static partial class AuthenticatedWebProfileStore
         var generated = BrowserRequestProfile.Create(Random.Shared);
         try
         {
-            Save(directory, generated);
+            Save(files, generated);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -59,15 +58,15 @@ internal static partial class AuthenticatedWebProfileStore
         return generated;
     }
 
-    internal static void Save(string directory, BrowserRequestProfile profile)
+    internal static void Save(LoginFiles files, BrowserRequestProfile profile)
     {
         if (!profile.IsValid()) throw new InvalidOperationException(T("拒绝保存无效的浏览器请求配置", "Refusing to save an invalid browser request profile"));
-        Directory.CreateDirectory(directory);
-        BBDownTLoginUtil.WritePrivateFile(
-            Path.Combine(directory, FileName),
-            JsonSerializer.SerializeToUtf8Bytes(
+        files.Save(
+            FileName,
+            JsonSerializer.Serialize(
                 profile,
-                BrowserRequestProfileJsonContext.Default.BrowserRequestProfile));
+                BrowserRequestProfileJsonContext.Default.BrowserRequestProfile),
+            notify: false);
     }
 
     [JsonSerializable(typeof(BrowserRequestProfile))]

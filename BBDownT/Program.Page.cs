@@ -40,6 +40,7 @@ partial class Program
         };
         private readonly PageDownloadRetry pageRetry = new();
         private readonly ProgressiveStreamSelection progressiveSelection = new();
+        private readonly NodeChoice nodes = new();
         private readonly HashSet<string> recordedPaths = [];
         private bool selected; //用户是否已经手动选择过了轨道
         private Video? chosenVideo;
@@ -246,7 +247,7 @@ partial class Program
             PrintSelectedTrackInfo(selectedVideo, selectedAudio, p.dur);
 
             //处理PCDN
-            HandlePcdn(myOption, selectedVideo, selectedAudio);
+            nodes.Apply(myOption, selectedVideo, selectedAudio);
 
             if (cachedOutput is not null) return UseCachedOutput(cachedOutput);
 
@@ -325,8 +326,8 @@ partial class Program
                 mainTracks.Add(config =>
                 {
                     Log(T($"开始下载P{p.index}视频...", $"Downloading P{p.index} video..."));
-                    return DownloadTrackAsync(video.baseUrl, videoPath, config, video: true,
-                        resourceIdentity: GetTrackResumeIdentity(p, apiType, "video", video: video));
+                    return nodes.DownloadAsync(video.baseUrl, url => DownloadTrackAsync(url, videoPath, config, video: true,
+                        resourceIdentity: GetTrackResumeIdentity(p, apiType, "video", video: video)));
                 });
             }
             if (audio != null)
@@ -334,8 +335,8 @@ partial class Program
                 mainTracks.Add(config =>
                 {
                     Log(T($"开始下载P{p.index}音频...", $"Downloading P{p.index} audio..."));
-                    return DownloadTrackAsync(audio.baseUrl, audioPath, config, video: false,
-                        resourceIdentity: GetTrackResumeIdentity(p, apiType, "audio", audio: audio, variant: actualAudioLanguage));
+                    return nodes.DownloadAsync(audio.baseUrl, url => DownloadTrackAsync(url, audioPath, config, video: false,
+                        resourceIdentity: GetTrackResumeIdentity(p, apiType, "audio", audio: audio, variant: actualAudioLanguage)));
                 });
             }
             relatedTask?.StartDownload(0, 1);
@@ -560,5 +561,52 @@ partial class Program
             if (title.StartsWith('.')) title = "_" + title;
             return title;
         }
+    }
+
+    internal sealed class NodeChoice
+    {
+        private readonly HashSet<string> replaced = [];
+        private string? refusedHost;
+        private bool warned;
+
+        internal void Apply(MyOption option, Video? video, Audio? audio)
+        {
+            if (refusedHost is null)
+            {
+                var (videoUrl, audioUrl) = (video?.baseUrl, audio?.baseUrl);
+                HandlePcdn(option, video, audio);
+                if (video is not null && video.baseUrl != videoUrl) replaced.Add(video.baseUrl);
+                if (audio is not null && audio.baseUrl != audioUrl) replaced.Add(audio.baseUrl);
+                return;
+            }
+
+            if (!warned) LogWarn(T("该视频不支持此节点，已使用原节点", "This video isn't available on that node; using the original one"));
+            warned = true;
+            if (option.AllowPcdn) return;
+            if (video is not null) video.baseUrl = AvoidPcdn(video.baseUrl, video.urls);
+            if (audio is not null) audio.baseUrl = AvoidPcdn(audio.baseUrl, audio.urls);
+        }
+
+        internal async Task DownloadAsync(string url, Func<string, Task> download)
+        {
+            try
+            {
+                await download(url);
+            }
+            catch (Exception ex) when (replaced.Contains(url) && IsRefused(ex) && !IsExpired(url))
+            {
+                refusedHost = new Uri(url).Authority;
+                throw;
+            }
+        }
+
+        private static bool IsExpired(string url)
+            => long.TryParse(GetQueryString("deadline", url), out var deadline)
+                && deadline <= DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+
+        private string AvoidPcdn(string url, IReadOnlyList<string> offered)
+            => !PcdnRegex().IsMatch(url) ? url
+                : offered.FirstOrDefault(item => !PcdnRegex().IsMatch(item)
+                    && !item.Contains($"://{refusedHost}/", StringComparison.OrdinalIgnoreCase)) ?? url;
     }
 }

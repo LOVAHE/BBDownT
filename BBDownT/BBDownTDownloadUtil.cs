@@ -701,9 +701,18 @@ internal static class BBDownTDownloadUtil
     {
         if (exitCode != 0 || File.Exists(path + ".aria2") || !File.Exists(path))
         {
-            throw new InvalidOperationException(T($"aria2下载失败，退出码: {exitCode}", $"aria2 download failed, exit code {exitCode}") + (reason is null ? "" : T($"，{reason}", $", {reason}")));
+            var error = new InvalidOperationException(T($"aria2下载失败，退出码: {exitCode}", $"aria2 download failed, exit code {exitCode}") + (reason is null ? "" : T($"，{reason}", $", {reason}")));
+            if (exitCode is Aria2cNotFound or BBDownTAria2c.UnexpectedResponse) error.Data[RefusedKey] = true;
+            throw error;
         }
     }
+
+    private const int Aria2cNotFound = 3;
+    private const string RefusedKey = "BBDownT.Refused";
+
+    internal static bool IsRefused(Exception error) => ErrorText.Causes(error).Any(cause =>
+        cause is HttpRequestException { StatusCode: HttpStatusCode.Forbidden or HttpStatusCode.NotFound }
+        || cause.Data.Contains(RefusedKey));
 
     internal static void DeleteStaleTrackFiles(string destinationPath)
     {

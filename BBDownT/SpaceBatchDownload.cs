@@ -17,12 +17,16 @@ internal static class SpaceBatchDownload
     internal static bool IsSpaceUrl(string input)
     {
         if (!Uri.TryCreate(input, UriKind.Absolute, out var uri)
-            || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
-            || !uri.Host.Equals("space.bilibili.com", StringComparison.OrdinalIgnoreCase))
+            || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
             return false;
 
         var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        return parts.Length > 0 && parts[0].All(char.IsAsciiDigit)
+        if (uri.Host is "www.bilibili.com" or "m.bilibili.com" or "bilibili.com")
+            return parts is ["list", var mid] && mid.All(char.IsAsciiDigit)
+                && BBDownTUtil.GetQueryString("bvid", uri.Query).Length == 0
+                && BBDownTUtil.GetQueryString("sid", uri.Query).Length == 0;
+        return uri.Host.Equals("space.bilibili.com", StringComparison.OrdinalIgnoreCase)
+            && parts.Length > 0 && parts[0].All(char.IsAsciiDigit)
             && !parts.Skip(1).Any(part => part is "lists" or "favlist" or "channel");
     }
 

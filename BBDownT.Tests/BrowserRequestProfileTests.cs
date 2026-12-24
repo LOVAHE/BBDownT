@@ -105,8 +105,10 @@ public class BrowserRequestProfileTests
         var path = Path.Combine(directory, AuthenticatedWebProfileStore.FileName);
         try
         {
-            var first = AuthenticatedWebProfileStore.LoadOrCreate(directory);
-            var second = AuthenticatedWebProfileStore.LoadOrCreate(directory);
+            Directory.CreateDirectory(directory);
+            var files = new LoginFiles(directory, "");
+            var first = AuthenticatedWebProfileStore.LoadOrCreate(files);
+            var second = AuthenticatedWebProfileStore.LoadOrCreate(files);
 
             Assert.Equal(new[] { path }, Directory.GetFiles(directory));
             Assert.Equal(first, second);
@@ -133,7 +135,7 @@ public class BrowserRequestProfileTests
             File.WriteAllText(path, "{");
             Console.SetOut(output);
 
-            var profile = AuthenticatedWebProfileStore.LoadOrCreate(directory);
+            var profile = AuthenticatedWebProfileStore.LoadOrCreate(new LoginFiles(directory, ""));
 
             Assert.True(profile.IsValid());
             Assert.Contains("内容无效", output.ToString());
@@ -153,7 +155,7 @@ public class BrowserRequestProfileTests
         var blocker = Path.GetTempFileName();
         try
         {
-            var profile = AuthenticatedWebProfileStore.LoadOrCreate(Path.Combine(blocker, "profile"));
+            var profile = AuthenticatedWebProfileStore.LoadOrCreate(new LoginFiles(Path.Combine(blocker, "profile"), ""));
 
             Assert.True(profile.IsValid());
         }

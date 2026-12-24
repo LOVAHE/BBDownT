@@ -52,6 +52,8 @@ public class SpaceBatchDownloadTests
     [InlineData(SpaceUrl, true)]
     [InlineData("https://space.bilibili.com/42/video?tid=0", true)]
     [InlineData("https://space.bilibili.com/42/lists/1?type=season", false)]
+    [InlineData("https://www.bilibili.com/list/42", true)]
+    [InlineData("https://www.bilibili.com/list/42?sid=1", false)]
     [InlineData("https://www.bilibili.com/video/av1", false)]
     [InlineData("https://b23.tv/abc", true)]
     public void DownloadAll_OnlyAcceptsSpaceSubmissions(string url, bool valid)

@@ -60,30 +60,47 @@ public class QrLoginFlowTests
         Assert.Throws<InvalidOperationException>(() => BBDownTLoginUtil.ReadTvQrStatus("""{"code":"pending"}"""));
     }
 
-    [Fact]
-    public async Task SharedSaving_ReplacesTheFileWithOwnerOnlyPermissions()
+    [Theory]
+    [InlineData("", "bade74707e7cbba79bd4d9924d1a9c3e")]
+    [InlineData("auth-code", "e19c7713650bed82cbdb87313bb414b8")]
+    public void TvLoginParameters_KeepTheirOrderAndSignature(string authCode, string sign)
     {
-        var directory = Path.Combine(Path.GetTempPath(), $"bbd-login-data-{Guid.NewGuid():N}");
-        var path = Path.Combine(directory, "BBDownT.data");
+        var parms = BBDownTUtil.GetTVLoginParms("device", "buvid", "fingerprint", authCode, "1700000000");
+
+        Assert.Equal("appkey,auth_code,bili_local_id,build,buvid,channel,device,device_id,device_name,device_platform,"
+            + "fingerprint,guid,local_fingerprint,local_id,mobi_app,networkstate,platform,sys_ver,ts,sign",
+            string.Join(',', parms.Keys));
+        Assert.Equal(sign, parms["sign"]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task QrCode_IsPrintedEvenWhenThePngCannotBeSaved(bool writable)
+    {
+        using var files = new MediaTestDirectory();
+        var png = Path.Combine(files.Root, "qrcode.png");
+        if (!writable) files.CreateDirectory("qrcode.png");
+        var directory = Environment.CurrentDirectory;
+        var console = Console.Out;
+        using var output = new StringWriter();
         try
         {
-            Directory.CreateDirectory(directory);
-            File.WriteAllText(path, "old-credential");
-            if (!OperatingSystem.IsWindows())
-                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite
-                    | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
-
-            await BBDownTLoginUtil.SaveLoginDataAsync(path, "synthetic-credential");
-
-            Assert.Equal("synthetic-credential", File.ReadAllText(path));
-            Assert.Equal(new[] { path }, Directory.GetFiles(directory));
-            if (!OperatingSystem.IsWindows())
-                Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
+            Environment.CurrentDirectory = files.Root;
+            Console.SetOut(output);
+            await BBDownTLoginUtil.ShowQrCodeAsync("https://example.invalid/login");
+            Assert.Equal(writable, File.Exists(png));
+            BBDownTLoginUtil.DeleteQrCodeIfShown();
+            BBDownTLoginUtil.DeleteQrCodeIfShown();
         }
         finally
         {
-            File.Delete(path);
-            Directory.Delete(directory);
+            Console.SetOut(console);
+            Environment.CurrentDirectory = directory;
         }
+
+        Assert.Contains("█", output.ToString());
+        Assert.Equal(writable, output.ToString().Contains("qrcode.png"));
+        Assert.False(File.Exists(png));
     }
 }

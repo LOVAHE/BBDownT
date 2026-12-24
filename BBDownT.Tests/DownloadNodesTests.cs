@@ -9,6 +9,8 @@ public class DownloadNodesTests
 {
     private const string Cosov = "http://upos-sz-mirrorcosov.bilivideo.com/upgcxcode/1/2/3-1-30080.m4s?os=cosovbv&upsig=one";
     private const string Akamai = "http://upos-hz-mirrorakam.akamaized.net/upgcxcode/1/2/3-1-30080.m4s?os=akam&upsig=two&hdnts=exp=1~hmac=x";
+    private const string Pcdn = "https://xy1x2x3x4xy.mcdn.bilivideo.cn:4483/upgcxcode/1/2/3-1-30080.m4s?os=mcdn&upsig=three";
+    private const string OnDefault = "https://" + DownloadNodes.DefaultHost + "/upgcxcode/1/2/3-1-30080.m4s?os=coso1bv&upsig=four";
     private const string Host08c = "upos-sz-mirror08c.bilivideo.com";
 
     [Fact]
@@ -83,6 +85,94 @@ public class DownloadNodesTests
         Assert.Equal(expectedAudio, audio.baseUrl);
         if (warning is not null) Assert.Contains(warning, problems.Warning);
     }
+
+    [Theory]
+    [InlineData("403", true)]
+    [InlineData("404 in a clip", true)]
+    [InlineData("aria2c 3", true)]
+    [InlineData("aria2c 22", true)]
+    [InlineData("aria2c 7", false)]
+    [InlineData("503", false)]
+    public async Task OnlyARefusingNodeIsGivenUpForThePage(string failure, bool givenUp)
+    {
+        Exception error = failure switch
+        {
+            "403" => new HttpRequestException("Forbidden", null, HttpStatusCode.Forbidden),
+            "404 in a clip" => new IOException("clip failed", new HttpRequestException("Not Found", null, HttpStatusCode.NotFound)),
+            "503" => new HttpRequestException("Unavailable", null, HttpStatusCode.ServiceUnavailable),
+            _ => Assert.Throws<InvalidOperationException>(() =>
+                BBDownTDownloadUtil.EnsureAria2cDownloadSucceeded(int.Parse(failure.Split(' ')[1]), "missing.mp4"))
+        };
+        var option = new MyOption { UposHost = "08c" };
+        var nodes = new Program.NodeChoice();
+        await FailAsync(nodes, option, CreateVideo(Cosov, Cosov), error);
+
+        var problems = Logger.CaptureProblems();
+        var retried = CreateVideo(Cosov, Cosov);
+        nodes.Apply(option, retried, null);
+        Assert.Equal(givenUp ? "upos-sz-mirrorcosov.bilivideo.com" : Host08c, new Uri(retried.baseUrl).Host);
+        Assert.Equal(givenUp, problems.Warning!.Contains("该视频不支持此节点，已使用原节点"));
+
+        problems = Logger.CaptureProblems();
+        nodes.Apply(option, CreateVideo(Cosov, Cosov), null);
+        Assert.Equal(givenUp, problems.Warning is null);
+    }
+
+    [Theory]
+    [InlineData(-60, Host08c)]
+    [InlineData(3600, "upos-sz-mirrorcosov.bilivideo.com")]
+    public async Task AnExpiredAddressDoesNotRuleOutTheNode(int validSeconds, string expected)
+    {
+        var url = $"{Cosov}&deadline={DateTimeOffset.UtcNow.ToUnixTimeSeconds() + validSeconds}";
+        var option = new MyOption { UposHost = "08c" };
+        var nodes = new Program.NodeChoice();
+        await FailAsync(nodes, option, CreateVideo(url, url), new HttpRequestException("Forbidden", null, HttpStatusCode.Forbidden));
+
+        var retried = CreateVideo(url, url);
+        nodes.Apply(option, retried, null);
+
+        Assert.Equal(expected, new Uri(retried.baseUrl).Host);
+    }
+
+    [Theory]
+    [InlineData(false, new[] { Pcdn, OnDefault, Akamai }, Akamai)]
+    [InlineData(false, new[] { Pcdn, OnDefault }, Pcdn)]
+    [InlineData(true, new[] { Pcdn, Akamai }, Pcdn)]
+    public async Task AfterARefusalPcdnIsTheLastChoiceUnlessAllowed(bool allowPcdn, string[] offered, string expected)
+    {
+        var option = new MyOption { UposHost = "coso1", AllowPcdn = allowPcdn };
+        var nodes = new Program.NodeChoice();
+        await FailAsync(nodes, option, CreateVideo(Pcdn, offered), new HttpRequestException("Forbidden", null, HttpStatusCode.Forbidden));
+
+        var retried = CreateVideo(Pcdn, offered);
+        nodes.Apply(option, retried, null);
+
+        Assert.Equal(expected, retried.baseUrl);
+    }
+
+    [Fact]
+    public async Task ARefusedOriginalAddressDoesNotRuleOutTheNode()
+    {
+        var option = new MyOption { AllowPcdn = true };
+        var nodes = new Program.NodeChoice();
+        await FailAsync(nodes, option, CreateVideo(Cosov, Cosov), new HttpRequestException("Forbidden", null, HttpStatusCode.Forbidden));
+
+        option.UposHost = "08c";
+        var retried = CreateVideo(Cosov, Cosov);
+        nodes.Apply(option, retried, null);
+
+        Assert.Equal(Host08c, new Uri(retried.baseUrl).Host);
+    }
+
+    private static async Task FailAsync(Program.NodeChoice nodes, MyOption option, Video video, Exception error)
+    {
+        nodes.Apply(option, video, null);
+        Assert.Same(error, await Assert.ThrowsAnyAsync<Exception>(() =>
+            nodes.DownloadAsync(video.baseUrl, _ => Task.FromException(error))));
+    }
+
+    private static Video CreateVideo(string url, params string[] offered)
+        => new() { id = "80", dfn = "1080P", codecs = "AVC", baseUrl = url, urls = offered };
 
     [Fact]
     public void ParsedTracksKeepEveryAddressTheApiReturned()

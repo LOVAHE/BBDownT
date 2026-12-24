@@ -20,6 +20,25 @@ public class PageDownloadTests
         => Assert.Equal(expected, Program.MediaId(fetchedAid, new Page(1, "1", "2", epid, "Part", 1, 0)));
 
     [Fact]
+    public async Task RefusedNode_IsReplacedByTheOriginalAddressWithoutAskingAgain()
+    {
+        var requests = new ConcurrentQueue<string>();
+        await using var server = await StartServerAsync(requests, refusedHost: "localhost");
+        var answers = new StringReader("1\n0\nunused");
+        var ids = new List<string>();
+
+        await DownloadAsync(server, new MyOption { Interactive = true }, answers, id =>
+        {
+            ids.Add(id);
+            return ids.Count == 1 ? CreateTracks(server, "80", "64") : CreateTracks(server, "112", "80", "64");
+        });
+
+        Assert.Equal(new[] { "ep:9", "ep:9" }, ids);
+        Assert.Equal("unused", answers.ReadToEnd());
+        Assert.Equal(new[] { "localhost/64", "127.0.0.1/64", "127.0.0.1/audio" }, requests.Distinct());
+    }
+
+    [Fact]
     public async Task RefusedPlaybackRequest_KeepsTheChosenNode()
     {
         var requests = new ConcurrentQueue<string>();

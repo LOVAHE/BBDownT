@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -46,13 +45,10 @@ JNrRuoEUXpabUzGB8QIDAQAB
     };
 
     public static Task TryRefreshCookieAsync(string? cookieFilePath)
-        => TryRefreshCookieAsync(cookieFilePath, HTTPUtil.AppHttpClient, SaveCookieFileAsync);
-
-    private static Task SaveCookieFileAsync(string path, string cookie)
-        => BBDownTLoginUtil.SaveLoginDataAsync(Path.GetFullPath(path), cookie);
+        => TryRefreshCookieAsync(cookieFilePath, HTTPUtil.AppHttpClient, (path, cookie) => LoginFiles.Default.Replace(path, cookie));
 
     internal static async Task TryRefreshCookieAsync(string? cookieFilePath, HttpClient client,
-        Func<string, string, Task> save)
+        Action<string, string> save)
     {
         if (string.IsNullOrWhiteSpace(Config.COOKIE))
         {
@@ -92,7 +88,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
             var refreshCsrf = await GetRefreshCsrfAsync(client, Config.COOKIE, refreshState.Timestamp);
             var refreshResult = await RefreshCookieAsync(client, Config.COOKIE, cookies["bili_jct"], refreshCsrf, oldRefreshToken);
 
-            await save(cookieFilePath, refreshResult.CookieHeader);
+            save(cookieFilePath, refreshResult.CookieHeader);
             Config.COOKIE = refreshResult.CookieHeader;
             try
             {
@@ -190,17 +186,19 @@ JNrRuoEUXpabUzGB8QIDAQAB
     internal static CookieRefreshState ParseCookieRefreshState(string responseBody)
     {
         using var doc = JsonDocument.Parse(responseBody);
-        var root = doc.RootElement;
-        if (!root.TryGetProperty("code", out var codeElement) || codeElement.GetInt32() != 0)
-        {
-            var message = root.TryGetProperty("message", out var messageElement) ? messageElement.ToString() : T("未知错误", "unknown error");
-            throw new InvalidOperationException(T($"检查Cookie刷新状态失败: {message}", $"Couldn't check Cookie refresh status: {message}"));
-        }
+        ThrowIfFailed(doc.RootElement, T("检查Cookie刷新状态失败", "Couldn't check Cookie refresh status"));
 
-        var data = root.GetProperty("data");
+        var data = doc.RootElement.GetProperty("data");
         return new CookieRefreshState(
             data.GetProperty("refresh").GetBoolean(),
             data.GetProperty("timestamp").GetInt64());
+    }
+
+    private static void ThrowIfFailed(JsonElement root, string failure, bool codeRequired = true)
+    {
+        if (root.TryGetProperty("code", out var code) ? code.GetInt32() == 0 : !codeRequired) return;
+        var message = root.TryGetProperty("message", out var element) ? element.ToString() : T("未知错误", "unknown error");
+        throw new InvalidOperationException($"{failure}: {message}");
     }
 
     internal static string FormatRefreshFailureMessage(Exception exception)
@@ -246,11 +244,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
         var body = await response.Content.ReadAsStringAsync();
         using var doc = JsonDocument.Parse(body);
         var root = doc.RootElement;
-        if (!root.TryGetProperty("code", out var codeElement) || codeElement.GetInt32() != 0)
-        {
-            var message = root.TryGetProperty("message", out var messageElement) ? messageElement.ToString() : T("未知错误", "unknown error");
-            throw new InvalidOperationException(T($"刷新Cookie失败: {message}", $"Couldn't refresh the Cookie: {message}"));
-        }
+        ThrowIfFailed(root, T("刷新Cookie失败", "Couldn't refresh the Cookie"));
 
         var responseCookies = ExtractSetCookies(response);
         var newRefreshToken = root.GetProperty("data").GetProperty("refresh_token").GetString();
@@ -288,12 +282,7 @@ JNrRuoEUXpabUzGB8QIDAQAB
         response.EnsureSuccessStatusCode();
 
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var root = doc.RootElement;
-        if (root.TryGetProperty("code", out var codeElement) && codeElement.GetInt32() != 0)
-        {
-            var message = root.TryGetProperty("message", out var messageElement) ? messageElement.ToString() : T("未知错误", "unknown error");
-            throw new InvalidOperationException(T($"确认Cookie刷新失败: {message}", $"Couldn't confirm the Cookie refresh: {message}"));
-        }
+        ThrowIfFailed(doc.RootElement, T("确认Cookie刷新失败", "Couldn't confirm the Cookie refresh"), codeRequired: false);
     }
 
     private static HttpRequestMessage CreateRequest(HttpMethod method, string url, string cookieHeader)

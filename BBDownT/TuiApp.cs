@@ -103,8 +103,8 @@ internal static partial class TuiApp
 
     private static void PrintHeader()
     {
-        var web = File.Exists(Path.Combine(Program.APP_DIR, "BBDownT.data"));
-        var tv = File.Exists(Path.Combine(Program.APP_DIR, "BBDownTTV.data"));
+        var web = LoginFiles.Default.Find("BBDownT.data") is not null;
+        var tv = LoginFiles.Default.Find("BBDownTTV.data") is not null;
         var login = web && tv ? T("已登录 网页 · TV", "Signed in · web · TV") : web ? T("已登录", "Signed in") : tv ? T("已登录 TV", "Signed in · TV")
             : T("未登录，输入 /login 登录", "Not signed in · /login");
         var room = WindowWidth() - 1 - Width("  BBDownT  ");

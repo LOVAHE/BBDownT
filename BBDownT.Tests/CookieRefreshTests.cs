@@ -45,7 +45,6 @@ public sealed class CookieRefreshTests
                 Assert.Equal("/in-memory/BBDownT.data", path);
                 endpoints.Requests.Add("SAVE");
                 saved = cookie;
-                return Task.CompletedTask;
             });
 
             Assert.Equal(new[]
@@ -86,8 +85,72 @@ public sealed class CookieRefreshTests
         }
     }
 
+    [Fact]
+    public async Task DefaultSave_WritesOnlyTheFileTheCookieCameFrom()
+    {
+        var original = Config.COOKIE;
+        using var files = new MediaTestDirectory();
+        var path = files.Write("BBDownT.data", StoredCookie);
+        var endpoints = new RefreshEndpoints();
+        using var client = new HttpClient(endpoints);
+        try
+        {
+            Config.COOKIE = StoredCookie;
+            await BBDownTCookieRefreshUtil.TryRefreshCookieAsync(path, client, LoginFiles.WritePrivateFile);
+            var refreshed = Config.COOKIE;
+            Assert.Equal(refreshed, File.ReadAllText(path));
+            Assert.Contains("SESSDATA=new-session", refreshed);
+
+            endpoints.Requests.Clear();
+            Config.COOKIE = StoredCookie;
+            await BBDownTCookieRefreshUtil.TryRefreshCookieAsync(Path.Combine(path, "BBDownT.data"), client, LoginFiles.WritePrivateFile);
+
+            Assert.Equal(StoredCookie, Config.COOKIE);
+            Assert.Equal(refreshed, File.ReadAllText(path));
+            Assert.DoesNotContain("POST /x/passport-login/web/confirm/refresh", endpoints.Requests);
+        }
+        finally
+        {
+            Config.COOKIE = original;
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"code":-101,"message":"账号未登录"}""", """{"code":0}""", false, "刷新Cookie失败: 账号未登录")]
+    [InlineData("{}", """{"code":0}""", false, "刷新Cookie失败: 未知错误")]
+    [InlineData(RefreshEndpoints.Refreshed, """{"code":-101,"message":"账号未登录"}""", true, "确认Cookie刷新失败: 账号未登录")]
+    [InlineData(RefreshEndpoints.Refreshed, "{}", true, "Cookie刷新成功")]
+    public async Task RejectedResponses_AreReportedByTheStepThatFailed(string refresh, string confirm, bool saved, string message)
+    {
+        var original = Config.COOKIE;
+        var console = Console.Out;
+        using var output = new StringWriter();
+        using var client = new HttpClient(new RefreshEndpoints { RefreshBody = refresh, ConfirmBody = confirm });
+        var saves = 0;
+        try
+        {
+            Console.SetOut(output);
+            Config.COOKIE = StoredCookie;
+            await BBDownTCookieRefreshUtil.TryRefreshCookieAsync("/in-memory/BBDownT.data", client,
+                (_, _) => saves++);
+
+            Assert.Equal(saved ? 1 : 0, saves);
+            Assert.Equal(saved, Config.COOKIE != StoredCookie);
+        }
+        finally
+        {
+            Config.COOKIE = original;
+            Console.SetOut(console);
+        }
+
+        Assert.Contains(message, output.ToString());
+    }
+
     private sealed class RefreshEndpoints : HttpMessageHandler
     {
+        internal const string Refreshed = """{"code":0,"data":{"refresh_token":"new-refresh"}}""";
+        internal string RefreshBody { get; init; } = Refreshed;
+        internal string ConfirmBody { get; init; } = """{"code":0}""";
         internal List<string> Requests { get; } = [];
         internal List<string> Cookies { get; } = [];
         internal string RefreshForm { get; private set; } = "";
@@ -103,12 +166,12 @@ public sealed class CookieRefreshTests
                     return Json("""{"code":0,"data":{"refresh":true,"timestamp":1724882400123}}""");
                 case "/x/passport-login/web/cookie/refresh":
                     RefreshForm = await request.Content!.ReadAsStringAsync(cancellationToken);
-                    var refreshed = Json("""{"code":0,"data":{"refresh_token":"new-refresh"}}""");
+                    var refreshed = Json(RefreshBody);
                     refreshed.Headers.TryAddWithoutValidation("Set-Cookie", "SESSDATA=new-session; Path=/; Domain=.bilibili.com");
                     refreshed.Headers.TryAddWithoutValidation("Set-Cookie", "bili_jct=new-csrf; Path=/; Domain=.bilibili.com");
                     return refreshed;
                 case "/x/passport-login/web/confirm/refresh":
-                    return Json("""{"code":0}""");
+                    return Json(ConfirmBody);
                 default:
                     return path.StartsWith("/correspond/1/")
                         ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("<div id=\"1-name\">refresh-csrf</div>") }
@@ -187,17 +250,15 @@ public sealed class CookieRefreshTests
         Assert.False(BBDownTCookieRefreshUtil.HasRequiredLoginCookies(cookie));
     }
 
-    [Fact]
-    public void ParseCookieRefreshStatePreservesApiError()
+    [Theory]
+    [InlineData("""{"code":-101,"message":"账号未登录","ttl":1}""", "账号未登录")]
+    [InlineData("{}", "未知错误")]
+    public void ParseCookieRefreshStatePreservesApiError(string response, string reason)
     {
-        const string response = """
-            {"code":-101,"message":"账号未登录","ttl":1}
-            """;
-
         var exception = Assert.Throws<InvalidOperationException>(
             () => BBDownTCookieRefreshUtil.ParseCookieRefreshState(response));
 
-        Assert.Equal("检查Cookie刷新状态失败: 账号未登录", exception.Message);
+        Assert.Equal($"检查Cookie刷新状态失败: {reason}", exception.Message);
     }
 
     [Fact]
