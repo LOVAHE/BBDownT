@@ -129,6 +129,7 @@ internal static class BBDownTDownloadUtil
                 responseLength, requestedFrom, toPosition);
             totalLength = response.Content.Headers.ContentRange!.Length ?? 0;
             if (totalLength <= 0) throw new InvalidDataException(T("分片响应未提供有效的总长度", "The range response has no valid total length"));
+            replacedWholeObject = requestedFrom == 0 && responseLength == totalLength;
             if (append && !state!.Validator.Matches(remoteValidator))
             {
                 if (state.Validator.KnownChanged(remoteValidator))
@@ -149,7 +150,7 @@ internal static class BBDownTDownloadUtil
                 && (toPosition is null || toPosition == fullLength - 1);
             if (failOnRangeNotSupported && (requestedFrom > 0 || toPosition is not null) && !replacedWholeObject)
             {
-                if (expectedResource is not null && (expectedResource.Validator.KnownChanged(remoteValidator)
+                if (expectedResource is not null && (!expectedResource.Validator.Matches(remoteValidator)
                     || expectedResource.Validator.DiffersOnlyInCase(remoteValidator)))
                     throw CdnVariantMismatch(T("远端资源版本已变化，请重新解析后重试", "The remote resource version changed. Parse again and retry"));
                 throw new NotSupportedException("Range request is not supported.");
@@ -539,10 +540,7 @@ internal static class BBDownTDownloadUtil
                 }
                 catch (Exception error)
                 {
-                    var message = error is NotSupportedException
-                        ? T("服务器可能并不支持多线程下载，请使用 --multi-thread false 关闭多线程", "The server may not support multi-threaded downloads; use --multi-thread false to turn it off")
-                        : T($"分片 {clip.index} 下载失败", $"Chunk {clip.index} failed to download");
-                    var failure = new IOException(message, error);
+                    var failure = new IOException(T($"分片 {clip.index} 下载失败", $"Chunk {clip.index} failed to download"), error);
                     if (Interlocked.CompareExchange(ref firstFailure, failure, null) is null) batch.Cancel();
                     throw failure;
                 }
@@ -551,23 +549,35 @@ internal static class BBDownTDownloadUtil
                     limiter?.Release();
                 }
             });
+            if (await ShareOneVersionAsync(clipPaths, config.RestrictedOutputRoot)) return clipPaths;
         }
         catch
         {
             // ForEachAsync has awaited every worker, including uncancelled
             // checkpoint writes. A peer's cancellation cannot hide the cause.
-            if (IsCdnVariantMismatch(firstFailure?.InnerException)
-                && !config.CancellationToken.IsCancellationRequested)
+            if ((firstFailure?.InnerException is not NotSupportedException && !IsCdnVariantMismatch(firstFailure?.InnerException))
+                || config.CancellationToken.IsCancellationRequested)
             {
-                LogWarn(T("CDN 节点返回了同一文件的不同版本，改为整段下载...", "CDN nodes returned different versions of the same file; downloading it in one piece..."));
-                await DownloadFileAsync(url, path, config, httpClient, null, progress);
-                return [];
+                if (firstFailure is not null) ExceptionDispatchInfo.Capture(firstFailure).Throw();
+                config.CancellationToken.ThrowIfCancellationRequested();
+                throw;
             }
-            if (firstFailure is not null) ExceptionDispatchInfo.Capture(firstFailure).Throw();
-            config.CancellationToken.ThrowIfCancellationRequested();
-            throw;
         }
-        return clipPaths;
+        if (firstFailure?.InnerException is NotSupportedException unsupported) LogDebug("{0}", unsupported.Message);
+        else LogWarn(T("CDN 节点返回了同一文件的不同版本，改为整段下载...", "CDN nodes returned different versions of the same file; downloading it in one piece..."));
+        await DownloadFileAsync(url, path, config, httpClient, null, progress);
+        return [];
+    }
+
+    private static async Task<bool> ShareOneVersionAsync(string[] clipPaths, string? restrictedOutputRoot)
+    {
+        DownloadResumeValidator? first = null;
+        foreach (var clip in clipPaths)
+        {
+            var state = await DownloadResumeState.LoadAsync(OutputPathPolicy.ResolveArtifact(clip + ".resume", restrictedOutputRoot));
+            if (state is null || !(first ??= state.Validator).SameVersionAs(state.Validator)) return false;
+        }
+        return true;
     }
 
     internal static async Task MergeTrackClipsAsync(string[] files, string destination, DownloadConfig config)

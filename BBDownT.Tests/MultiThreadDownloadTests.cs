@@ -69,6 +69,44 @@ public class MultiThreadDownloadTests
     }
 
     [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, false)]
+    public async Task ServerWithoutStableVersionsOrRanges_FallsBackToOneWholeDownload(bool tagsProbe, bool tagsFirstClip, bool servesRanges)
+    {
+        using var files = new MediaTestDirectory();
+        var destination = files.FilePath("track.mp4");
+        foreach (var name in new[] { "track.mp4", "track.mp4.tmp", "00000_track.vclip", "00001_track.vclip" })
+        {
+            files.FilePath(name);
+            files.FilePath(name + ".resume");
+        }
+        var body = "ABCDEFGH"u8.ToArray();
+        using var client = new HttpClient(new DelegateHandler(request =>
+        {
+            var range = request.Headers.Range!.Ranges.Single();
+            var (from, to) = ((int)range.From!, (int)range.To!);
+            var probe = request.IsSizeProbe();
+            var partial = servesRanges && !probe;
+            var response = new HttpResponseMessage(partial ? HttpStatusCode.PartialContent : HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(partial ? body[from..(to + 1)] : body)
+            };
+            if (partial) response.Content.Headers.ContentRange = new ContentRangeHeaderValue(from, to, body.Length);
+            if (probe ? tagsProbe : tagsFirstClip && to == 3) response.Headers.ETag = new EntityTagHeaderValue("\"v1\"");
+            else response.Content.Headers.LastModified = DateTimeOffset.UnixEpoch;
+            return response;
+        }));
+
+        var manifest = await BBDownTDownloadUtil.MultiThreadDownloadFileAsync("https://cdn.test/track.mp4", destination,
+            new() { ResourceIdentity = "track", ClipSize = 4, RetryDelay = (_, _) => Task.CompletedTask }, client);
+
+        Assert.Empty(manifest);
+        Assert.Equal(body, await File.ReadAllBytesAsync(destination));
+    }
+
+    [Theory]
     [InlineData(true, 2)]
     [InlineData(false, 0)]
     public async Task Md5TagsInAnotherLetterCase_KeepClipsUnlessTheServerRefusesThem(bool servesRanges, int expectedClips)
