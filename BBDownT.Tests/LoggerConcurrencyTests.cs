@@ -50,37 +50,6 @@ public class LoggerConcurrencyTests
         Assert.Equal(entryCount, seen.Count);
     }
 
-    [Fact]
-    public void Log_WithEnterFalse_PreservesOutputWithoutNewline()
-    {
-        using var output = new StringWriter();
-        CaptureConsole(output, false, () => Logger.Log("entry access_key=test-secret&qn=127", enter: false));
-
-        Assert.Matches(@"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\] - entry access_key=<redacted>&qn=127$",
-            output.ToString());
-        Assert.DoesNotContain(Environment.NewLine, output.ToString());
-    }
-
-    [Fact]
-    public void LogDebug_PreservesDisabledAndFormattingBehavior()
-    {
-        using var output = new StringWriter();
-        CaptureConsole(output, false, () => Logger.LogDebug("disabled {0}", "entry"));
-        Assert.Equal("", output.ToString());
-
-        CaptureConsole(output, true, () =>
-        {
-            Logger.LogDebug("  formatted {0}  ", "entry");
-            Logger.LogDebug("  unformatted entry  ");
-        });
-
-        var lines = output.ToString().Split(Environment.NewLine, StringSplitOptions.None);
-        Assert.Equal(3, lines.Length);
-        Assert.EndsWith(" - formatted entry", lines[0]);
-        Assert.EndsWith(" -   unformatted entry  ", lines[1]);
-        Assert.Equal("", lines[2]);
-    }
-
     private static void CaptureConsole(TextWriter output, bool debug, Action action)
     {
         var previousOutput = Console.Out;

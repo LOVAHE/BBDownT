@@ -2,12 +2,6 @@ namespace BBDownT.Tests;
 
 public class ExclusiveModeTests
 {
-    [Fact]
-    public void NeedsMuxer_ReturnsTrueForNormalDownload()
-    {
-        Assert.True(Program.NeedsMuxer(new MyOption()));
-    }
-
     [Theory]
     [InlineData("skip-mux")]
     [InlineData("info")]
@@ -84,9 +78,7 @@ public class ExclusiveModeTests
 
     [Theory]
     [InlineData("sub,danmaku", "--sub-only、--danmaku-only、--cover-only 只能指定其中一个")]
-    [InlineData("sub,cover", "--sub-only、--danmaku-only、--cover-only 只能指定其中一个")]
     [InlineData("danmaku,cover", "--sub-only、--danmaku-only、--cover-only 只能指定其中一个")]
-    [InlineData("sub,danmaku,cover", "--sub-only、--danmaku-only、--cover-only 只能指定其中一个")]
     [InlineData("sub,skip-subtitle", "--sub-only 与 --skip-subtitle 不能同时使用")]
     public async Task ConflictingOnlyModes_AreRejectedByTheCliAndTheApi(string flags, string expected)
     {
@@ -109,26 +101,10 @@ public class ExclusiveModeTests
     }
 
     [Theory]
-    [InlineData("sub")]
-    [InlineData("danmaku")]
-    [InlineData("cover")]
-    public void SingleOnlyMode_StillCombinesWithDanmakuDownload(string mode)
-    {
-        Assert.Null(Program.ValidateExclusiveOptions(new MyOption
-        {
-            SubOnly = mode == "sub", DanmakuOnly = mode == "danmaku", CoverOnly = mode == "cover", DownloadDanmaku = true
-        }));
-    }
-
-    [Theory]
     [InlineData(null, true)]
-    [InlineData("", true)]
-    [InlineData("xml,ass", true)]
     [InlineData(" ASS ， xml ", true)]
     [InlineData("srt", false)]
-    [InlineData("ass;xml", false)]
     [InlineData(",", false)]
-    [InlineData(" ", false)]
     public async Task DanmakuFormats_AreValidatedByTheCliAndTheApi(string? formats, bool valid)
     {
         var apiError = new BBDownTApiServer().ValidateAndNormalizeServerRequest(

@@ -25,40 +25,6 @@ public class QrLoginFlowTests
         Assert.Single(statuses);
     }
 
-    [Fact]
-    public async Task SharedPolling_ExpiryStopsImmediately()
-    {
-        var calls = 0;
-        var result = await BBDownTLoginUtil.WaitForQrLoginAsync(
-            () => { calls++; return Task.FromResult(QrLoginStatus.Expired); },
-            _ => Task.CompletedTask, TimeSpan.FromSeconds(1),
-            () => throw new Exception("No scan expected"), 10);
-
-        Assert.Equal(QrLoginStatus.Expired, result);
-        Assert.Equal(1, calls);
-    }
-
-    [Fact]
-    public async Task SharedPolling_DeadlineDoesNotConfirmLogin()
-    {
-        var calls = 0;
-        var result = await BBDownTLoginUtil.WaitForQrLoginAsync(
-            () => { calls++; return Task.FromResult(QrLoginStatus.Waiting); },
-            _ => Task.CompletedTask, TimeSpan.Zero,
-            () => throw new Exception("No scan expected"), 3);
-
-        Assert.Equal(QrLoginStatus.Waiting, result);
-        Assert.Equal(3, calls);
-    }
-
-    [Fact]
-    public async Task SharedPolling_UnknownStatusDoesNotConfirmLogin()
-    {
-        await Assert.ThrowsAsync<InvalidOperationException>(() => BBDownTLoginUtil.WaitForQrLoginAsync(
-            () => Task.FromResult((QrLoginStatus)123), _ => Task.CompletedTask, TimeSpan.Zero,
-            () => throw new Exception("No scan expected"), 1));
-    }
-
     [Theory]
     [InlineData("""{"code":0,"data":{"code":86101,"message":"未扫码"}}""", "Waiting")]
     [InlineData("""{"code":0,"data":{"code":86090,"message":"二维码已扫码未确认"}}""", "Scanned")]

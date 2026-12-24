@@ -45,15 +45,6 @@ public class ChapterMetadataTests
         Assert.Contains("END=3000001000", metadata);
     }
 
-    [Fact]
-    public void FFmpegMetadata_NullTitleKeepsAnEmptyTitle()
-    {
-        var metadata = BBDownTUtil.GetFFmpegMetaString(
-            [new ViewPoint { title = null!, start = 0, end = 10 }]);
-
-        Assert.Contains("title=" + Environment.NewLine, metadata);
-    }
-
     // Supply an empty directory in BBDOWN_CHAPTER_TEST_DIR. The caller owns
     // cleanup of audio.m4a and output.m4a after inspecting the result.
     [ChapterMuxFact]

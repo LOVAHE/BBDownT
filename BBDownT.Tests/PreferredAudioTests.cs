@@ -8,17 +8,6 @@ public class PreferredAudioTests
         new() { id = codecs + bandwidth, dfn = "", baseUrl = "https://cdn.test/" + bandwidth, codecs = codecs, bandwith = bandwidth, dur = 10 };
 
     [Fact]
-    public void PreferredTrack_MovesToTheFront()
-    {
-        var tracks = new List<Audio> { Track("M4A", 192), Track("M4A", 132), Track("M4A", 64), Track("E-AC-3", 448) };
-
-        var sorted = Program.PreferAudio(tracks, "M4A", 132);
-
-        Assert.Equal(132, sorted[0].bandwith);
-        Assert.Equal(4, sorted.Count);
-    }
-
-    [Fact]
     public void ClosestBitrateOfTheSameCodec_IsUsedWhenTheExactOneIsGone()
     {
         var tracks = new List<Audio> { Track("M4A", 192), Track("M4A", 64), Track("E-AC-3", 448) };

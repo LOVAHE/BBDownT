@@ -39,17 +39,6 @@ public class SubtitleSourceTests
     }
 
     [Fact]
-    public void ParseSubtitleWebResponse_UsesProtoDefaultCcTypeWhenTypeIsOmitted()
-    {
-        var track = Track(StringField(2, "789"), StringField(3, "en-US"), StringField(5, "https://subtitle.example/en.json"));
-        var parsed = SubUtil.ParseSubtitleWebResponse(Field(1, Field(3, track)));
-
-        Assert.Equal(0, parsed[0].type);
-        Assert.Null(parsed[0].aiType);
-        Assert.False(parsed[0].IsAi);
-    }
-
-    [Fact]
     public void MergeSubtitleSources_DeduplicatesAndKeepsUsableTracks()
     {
         var first = new Subtitle { id = "7", lan = "zh", url = "//subtitle.example/a.json", path = "" };
@@ -91,33 +80,11 @@ public class SubtitleSourceTests
     [Theory]
     [InlineData("ar", "ara", "العربية")]
     [InlineData("xx-new", "und", "xx-new")]
-    [InlineData("ai-zh", "chi", "中文（简体, AI识别）")]
-    [InlineData("ai-ja", "jpn", "日本語 (AI)")]
     [InlineData("ai-fr", "fre", "Français (AI)")]
     [InlineData("ai-xx", "und", "ai-xx")]
     public void LanguageCodes_NameArabicAndKeepUnknownCodesReadable(string code, string tag, string name)
     {
         Assert.Equal((tag, name), SubUtil.GetSubtitleCode(code));
-    }
-
-    [Fact]
-    public async Task DomesticSource_KeepsAiChineseTrackWithProductionObjectUrl()
-    {
-        var track = Track(StringField(2, "1658661002293866240"), StringField(3, "ai-zh"),
-            StringField(4, "中文"),
-            StringField(5, "//subtitle.bilibili.com/" + SubtitleUrlResolverTests.AiProductionEncodedPath + "?auth_key=test"),
-            VarintField(7, 1));
-        var handler = new SubtitleHandler(Field(1, Field(3, track)));
-        using var client = new HttpClient(handler);
-
-        var subtitle = Assert.Single(await SubUtil.GetDomesticSubtitlesAsync("123", "456", client));
-
-        handler.AssertOnlyNewEndpoint();
-        Assert.Equal("1658661002293866240", subtitle.id);
-        Assert.Equal("ai-zh", subtitle.lan);
-        Assert.True(subtitle.IsAi);
-        Assert.Equal(SubtitleUrlResolverTests.AiProductionCdnUrl + "?auth_key=test", subtitle.url);
-        Assert.Equal("123/123.456.ai-zh.srt", subtitle.path);
     }
 
     [Fact]

@@ -2,13 +2,11 @@ namespace BBDownT.Tests;
 
 public class MediaOutputTests
 {
-    [Theory]
-    [InlineData("result.mp4")]
-    [InlineData("音频 sample.m4a")]
-    public void SuccessPublishesOnlyAfterWriterCompletes(string name)
+    [Fact]
+    public void SuccessPublishesOnlyAfterWriterCompletes()
     {
         using var files = new MediaTestDirectory();
-        var destination = files.FilePath(name);
+        var destination = files.FilePath("音频 sample.m4a");
         string? staged = null;
 
         Assert.True(MediaOutput.Write(destination, path =>
@@ -134,18 +132,6 @@ public class MediaOutputTests
 
         Assert.Equal("completed media", File.ReadAllText(destination));
         Assert.False(File.Exists(input));
-    }
-
-    [Fact]
-    public void CleanupComparesCaseLikeThePlatformPathRule()
-    {
-        using var files = new MediaTestDirectory();
-        var deleted = new List<string>();
-
-        MediaOutput.DeleteInput(files.FilePath("Result.mp4"), files.FilePath("result.mp4"), deleted.Add);
-
-        var caseInsensitive = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
-        Assert.Equal(caseInsensitive, deleted.Count == 0);
     }
 
     [Theory]

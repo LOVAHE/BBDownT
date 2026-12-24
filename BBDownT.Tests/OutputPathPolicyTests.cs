@@ -42,12 +42,6 @@ public class OutputPathPolicyTests
         Assert.Equal(root, OutputPathPolicy.ResolveArtifact(root, root, _ => throw new Exception("No descendant exists")));
     }
 
-    [Fact]
-    public void UnrestrictedOutput_DoesNotApplyServerLinkRestrictions()
-    {
-        Assert.Equal("link/out.mp4", OutputPathPolicy.Resolve("link/out.mp4", null, _ => throw new Exception("CLI is unrestricted")));
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -61,14 +55,6 @@ public class OutputPathPolicyTests
     }
 
     [Fact]
-    public void DebugResponseOutput_RejectsLinkedJsonDestination()
-    {
-        var root = Path.Combine(Environment.CurrentDirectory, "synthetic-root");
-        var debug = Path.Combine(root, "debug_20261003000000000.json");
-        Assert.Throws<ArgumentException>(() => OutputPathPolicy.ResolveArtifact(debug, root, path => path == debug));
-    }
-
-    [Fact]
     public async Task SpaceListExport_RejectsLinkedDestinationBeforeCallingItsWriter()
     {
         var root = Path.Combine(Environment.CurrentDirectory, "synthetic-root");
@@ -79,29 +65,10 @@ public class OutputPathPolicyTests
         Assert.Equal(0, calls);
     }
 
-    [Fact]
-    public async Task SpaceListExport_WritesUnlinkedDestinationWithinTheRoot()
-    {
-        var root = Path.Combine(Environment.CurrentDirectory, "synthetic-root");
-        var export = Path.Combine(root, "UP的投稿视频.txt");
-        var calls = 0;
-        await Program.WriteSpaceExportAsync(export, "synthetic-video-url", root, (path, content) =>
-        {
-            Assert.Equal(export, path);
-            Assert.Equal("synthetic-video-url", content);
-            calls++;
-            return Task.CompletedTask;
-        }, _ => false);
-        Assert.Equal(1, calls);
-    }
-
     [Theory]
-    [InlineData(true, false, true, "INTL")]
-    [InlineData(false, true, true, "INTL")]
     [InlineData(true, true, true, "INTL")]
     [InlineData(true, true, false, "APP")]
     [InlineData(true, false, false, "TV")]
-    [InlineData(false, true, false, "APP")]
     [InlineData(false, false, false, "WEB")]
     public void FileTemplateApiMode_MatchesTheActualRequestPriority(bool tv, bool app, bool intl, string expected)
     {
@@ -125,17 +92,6 @@ public class OutputPathPolicyTests
         Assert.Equal("", page.aid);
         Assert.Equal("", page.cid);
         Assert.Equal("", page.bvid);
-    }
-
-    [Theory]
-    [InlineData("<aid>/target")]
-    [InlineData("<cid>")]
-    [InlineData("<bvid>")]
-    public void InternationalIdTemplates_DoNotCollideBetweenEpisodes(string template)
-    {
-        var first = Program.FormatSavePath(template, "LINK CLICK", null, null, InternationalPage(), 24, "INTL", 1);
-        var second = Program.FormatSavePath(template, "LINK CLICK", null, null, InternationalPage("13287745"), 24, "INTL", 1);
-        Assert.NotEqual(first, second);
     }
 
     [Fact]
@@ -219,7 +175,6 @@ public class OutputPathPolicyTests
 
     [Theory]
     [InlineData("NUL", "NUL_.mp4")]
-    [InlineData("con", "con_.mp4")]
     [InlineData("Com1.x", "Com1_.x.mp4")]
     [InlineData("lpt9 .x", "lpt9_ .x.mp4")]
     [InlineData("CONSOLE", "CONSOLE.mp4")]

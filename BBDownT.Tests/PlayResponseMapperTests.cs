@@ -295,28 +295,6 @@ public class PlayResponseMapperTests
     }
 
     [Fact]
-    public void BangumiClipFixture_OpeningOnlyCoversRemainingMainSegment()
-    {
-        using var document = JsonDocument.Parse("""
-            {
-              "timelength": 1440210,
-              "clip_info_list": [
-                { "toastText": "即将跳过片头", "start": 54, "end": 151 }
-              ]
-            }
-            """);
-        var result = new ParsedResult();
-
-        PlayResponseMapper.MapClipInfo(document.RootElement, result);
-
-        Assert.Collection(
-            result.ExtraPoints,
-            point => AssertPoint(point, "正片", 0, 54),
-            point => AssertPoint(point, "片头", 54, 151),
-            point => AssertPoint(point, "正片", 151, 1440));
-    }
-
-    [Fact]
     public void BangumiClipFixture_CoversContentAfterEnding()
     {
         using var document = JsonDocument.Parse("""

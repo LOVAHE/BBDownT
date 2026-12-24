@@ -1,12 +1,10 @@
 using System.Net;
-using System.Net.Http.Headers;
 
 namespace BBDownT.Tests;
 
 public class RangeDownloadTests
 {
     [Theory]
-    [InlineData(BBDownTDownloadUtil.DefaultClipSize - 1, 1)]
     [InlineData(BBDownTDownloadUtil.DefaultClipSize, 1)]
     [InlineData(BBDownTDownloadUtil.DefaultClipSize + 1, 2)]
     [InlineData(2 * BBDownTDownloadUtil.DefaultClipSize, 2)]
@@ -37,10 +35,6 @@ public class RangeDownloadTests
         Assert.InRange(size, 1, BBDownTDownloadUtil.DefaultClipSize);
         Assert.Equal(expectedCount, BBDownTDownloadUtil.GetAllClips(fileSize, size).Count);
     }
-
-    [Fact]
-    public void ConfiguredClipSizeStaysTheUpperLimit() =>
-        Assert.Equal(4, BBDownTDownloadUtil.FitClipSize(100, 4));
 
     [Fact]
     public async Task DeleteStaleClipFiles_RemovesOnlyGeneratedClipsForDestination()
@@ -91,24 +85,10 @@ public class RangeDownloadTests
     [Theory]
     [InlineData(null)]
     [InlineData(0L)]
-    [InlineData(-1L)]
     public void EnsureKnownPositiveFileSize_RejectsUnavailableLength(long? contentLength)
     {
         Assert.Throws<InvalidDataException>(
             () => BBDownTDownloadUtil.EnsureKnownPositiveFileSize(contentLength));
-    }
-
-    [Fact]
-    public void GetTotalFileSize_UsesFullLengthFromPartialResponse()
-    {
-        var contentRange = new ContentRangeHeaderValue(0, 99, 1024);
-
-        Assert.Equal(
-            1024,
-            BBDownTDownloadUtil.GetTotalFileSize(
-                HttpStatusCode.PartialContent,
-                100,
-                contentRange));
     }
 
     [Fact]

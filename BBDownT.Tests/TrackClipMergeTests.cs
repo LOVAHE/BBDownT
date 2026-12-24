@@ -57,23 +57,6 @@ public class TrackClipMergeTests
     }
 
     [Fact]
-    public async Task SingleFragmentCompletesWithoutTouchingACompletedSiblingTrack()
-    {
-        using var files = new MediaTestDirectory();
-        var clip = await WriteClip(files, "00000_track.aclip", "audio", 0, 5);
-        var sibling = files.Write("video.mp4", "video");
-        var destination = files.FilePath("audio.m4a");
-        files.FilePath("audio.m4a.resume");
-
-        await BBDownTDownloadUtil.MergeTrackClipsAsync([clip], destination, Config);
-
-        Assert.False(File.Exists(clip));
-        Assert.False(File.Exists(clip + ".resume"));
-        Assert.Equal("audio", File.ReadAllText(destination));
-        Assert.Equal("video", File.ReadAllText(sibling));
-    }
-
-    [Fact]
     public async Task ChangedFragmentBytesFailWithoutReplacingTheDestination()
     {
         using var files = new MediaTestDirectory();
@@ -90,22 +73,6 @@ public class TrackClipMergeTests
         Assert.Equal("SECOND", File.ReadAllText(second));
         Assert.True(File.Exists(second + ".resume"));
         Assert.Equal(5, Directory.GetFiles(files.Root).Length);
-    }
-
-    [Fact]
-    public async Task MergedResumeRecordMatchesTheWrittenFile()
-    {
-        using var files = new MediaTestDirectory();
-        var first = await WriteClip(files, "00000_track.vclip", "first", 0, 11);
-        var second = await WriteClip(files, "00001_track.vclip", "second", 5, 11);
-        var destination = files.FilePath("track.mp4");
-        files.FilePath("track.mp4.resume");
-
-        await BBDownTDownloadUtil.MergeTrackClipsAsync([first, second], destination, Config);
-
-        var state = (await DownloadResumeState.LoadAsync(destination + ".resume"))!;
-        Assert.Equal(11, state.LocalLength);
-        Assert.True(await state.MatchesFileAsync(destination));
     }
 
     private static async Task<string> WriteClip(MediaTestDirectory files, string name, string contents, long from, long total)

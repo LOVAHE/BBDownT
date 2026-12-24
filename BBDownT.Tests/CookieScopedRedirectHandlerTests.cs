@@ -71,9 +71,7 @@ public class CookieScopedRedirectHandlerTests
 
     private sealed class CookieScope : IDisposable
     {
-        private readonly string cookie = Config.COOKIE;
-        private readonly bool international = Config.COOKIE_IS_INTL;
-        private readonly string[] domains = Config.COOKIE_ALLOWED_DOMAINS;
+        private readonly WorkStateScope state = new();
 
         internal CookieScope()
         {
@@ -82,11 +80,6 @@ public class CookieScopedRedirectHandlerTests
             Config.COOKIE_ALLOWED_DOMAINS = ["bilibili.com"];
         }
 
-        public void Dispose()
-        {
-            Config.COOKIE = cookie;
-            Config.COOKIE_IS_INTL = international;
-            Config.COOKIE_ALLOWED_DOMAINS = domains;
-        }
+        public void Dispose() => state.Dispose();
     }
 }

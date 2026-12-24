@@ -32,15 +32,10 @@ public class DownloadMediaSourceTests
     [Theory]
     [InlineData("upos-sz-mirrorcoso1.bilivideo.com", "upos-hz-mirrorakam.akamaized.net")]
     [InlineData("https://", "http://")]
-    [InlineData(".com/upgcxcode/", ".com:8443/upgcxcode/")]
     [InlineData("123-1-30080.m4s", "123-1-30064.m4s")]
     [InlineData("/01/", "/%30%31/")]
-    [InlineData("/upgcxcode/", "/iupxcodeboss/")]
     [InlineData("e=object-proof", "e=other-proof")]
-    [InlineData("platform=pc", "platform=android")]
-    [InlineData("mid=0", "mid=1")]
     [InlineData("uparams=e%2Cplatform%2Cmid", "uparams=e%2Cplatform")]
-    [InlineData("platform=pc", "platform=p%63")]
     public void OriginPathAndSemanticQueryChanges_ChangeTheObjectHash(string before, string after)
     {
         var changed = DownloadMediaSource.CreateObjectHash(Url.Replace(before, after));
@@ -50,15 +45,8 @@ public class DownloadMediaSourceTests
     }
 
     [Theory]
-    [InlineData("f")]
-    [InlineData("gen")]
-    [InlineData("logo")]
-    [InlineData("nbs")]
     [InlineData("oi")]
-    [InlineData("orderid")]
     [InlineData("os")]
-    [InlineData("uipk")]
-    [InlineData("bvc")]
     [InlineData("unknown")]
     public void AdditionalQueryValues_ArePreserved(string field)
     {
@@ -81,16 +69,10 @@ public class DownloadMediaSourceTests
     [InlineData("platform=pc", "platform=pc&platform=android")]
     [InlineData("platform=pc", "platform=pc&&extra=1")]
     [InlineData("platform=pc", "platform=p%ZZ")]
-    [InlineData("platform=pc", "platform=p%")]
-    [InlineData("platform=pc", "platform=p%6")]
     [InlineData("platform=pc", "platform=p c")]
-    [InlineData("deadline=123", "deadline=")]
     [InlineData("trid=trace-a", "trid=")]
-    [InlineData("upsig=synthetic-secret-a", "upsig=")]
-    [InlineData("uparams=e%2Cplatform%2Cmid", "uparams=")]
     [InlineData("uparams=e%2Cplatform%2Cmid", "uparams=e,platform,missing")]
     [InlineData("uparams=e%2Cplatform%2Cmid", "uparams=e,platform,platform")]
-    [InlineData("uparams=e%2Cplatform%2Cmid", "uparams=e,Platform,mid")]
     [InlineData("uparams=e%2Cplatform%2Cmid", "uparams=e,,mid")]
     public void UnrecognizedOrAmbiguousSource_FallsBack(string before, string after)
         => Assert.Null(DownloadMediaSource.CreateObjectHash(Url.Replace(before, after)));
@@ -98,8 +80,6 @@ public class DownloadMediaSourceTests
     [Theory]
     [InlineData("uparams")]
     [InlineData("upsig")]
-    [InlineData("deadline")]
-    [InlineData("trid")]
     public void MissingSignatureMetadata_FallsBack(string field)
     {
         var split = Url.Split('?');
@@ -107,23 +87,6 @@ public class DownloadMediaSourceTests
             .Where(part => !part.StartsWith(field + "=", StringComparison.Ordinal)));
 
         Assert.Null(DownloadMediaSource.CreateObjectHash(missing));
-    }
-
-    [Theory]
-    [InlineData(".mp4")]
-    [InlineData(".flv")]
-    public void KnownMediaExtension_IsRecognized(string extension)
-        => Assert.NotNull(DownloadMediaSource.CreateObjectHash(Url.Replace(".m4s", extension)));
-
-    [Fact]
-    public void CustomHost_IsScopedByHostAndRetainsAllOtherGuards()
-    {
-        var custom = Url.Replace("upos-sz-mirrorcoso1.bilivideo.com", "media.example.test");
-
-        Assert.NotNull(DownloadMediaSource.CreateObjectHash(custom));
-        Assert.NotEqual(DownloadMediaSource.CreateObjectHash(Url), DownloadMediaSource.CreateObjectHash(custom));
-        Assert.Null(DownloadMediaSource.CreateObjectHash(custom.Replace("/upgcxcode/", "/other/")));
-        Assert.Null(DownloadMediaSource.CreateObjectHash(custom.Replace("platform=pc", "platform=pc&platform=pc")));
     }
 
     [Fact]

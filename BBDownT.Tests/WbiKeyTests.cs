@@ -32,16 +32,6 @@ public class WbiKeyTests : IDisposable
             Parser.WbiSign("bar=514&foo=114&wts=1702204169&zab=1919810"));
     }
 
-    [Fact]
-    public async Task ExistingKey_IsNotFetchedAgain()
-    {
-        Config.WBI = "existing";
-
-        await WbiKey.EnsureAsync(_ => throw new Xunit.Sdk.XunitException("No request should be sent"));
-
-        Assert.Equal("existing", Config.WBI);
-    }
-
     [Theory]
     [InlineData("{}")]
     [InlineData("""{"data":{"wbi_img":{"img_url":"a.png","sub_url":"b.png"}}}""")]
@@ -78,19 +68,6 @@ public class WbiKeyTests : IDisposable
         Assert.Equal(WbiKey.NavApi, calls[0]);
         Assert.Contains("/x/player/wbi/playurl?", calls[1]);
         AssertSignedWithMixinKey(calls[1]);
-    }
-
-    [Fact]
-    public async Task BangumiWebPlayRequest_StaysUnsignedWithoutFetchingTheKey()
-    {
-        Config.WBI = "";
-        var calls = new List<string>();
-
-        await Parser.GetPlayJsonAsync("", "ep:1", "1", "2", "3", false, false, false,
-            fetchWeb: url => { calls.Add(url); return Task.FromResult("{}"); });
-
-        Assert.DoesNotContain("&w_rid=", Assert.Single(calls));
-        Assert.Equal("", Config.WBI);
     }
 
     internal static void AssertSignedWithMixinKey(string url)

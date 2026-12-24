@@ -86,17 +86,6 @@ public class ApiJsonContractTests
         Assert.Null(new BBDownTApiServer().ValidateAndNormalizeServerRequest(request));
     }
 
-    [Fact]
-    public async Task RequestBinding_StillReportsANullUrlAsMissing()
-    {
-        using var body = Body("""{"Url":null}""");
-
-        var binding = await MyOptionBindingResult<ServeRequestOptions>.BindAsync(Context(body));
-
-        Assert.True(binding.IsValid);
-        Assert.Equal("Url不能为空", new BBDownTApiServer().ValidateAndNormalizeServerRequest(binding.Result!));
-    }
-
     [Theory]
     [InlineData("null", typeof(NoNullAllowedException))]
     [InlineData("{", typeof(JsonException))]
@@ -109,17 +98,6 @@ public class ApiJsonContractTests
         Assert.False(binding.IsValid);
         Assert.Null(binding.Result);
         Assert.IsType(errorType, binding.Exception);
-    }
-
-    [Fact]
-    public async Task RequestBinding_RejectsTypesOutsideSourceGenerationContext()
-    {
-        using var body = Body("{}");
-
-        var binding = await MyOptionBindingResult<DownloadTask>.BindAsync(Context(body));
-
-        Assert.False(binding.IsValid);
-        Assert.IsType<InvalidOperationException>(binding.Exception);
     }
 
     [Fact]

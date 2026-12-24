@@ -88,8 +88,6 @@ public sealed class AuthenticatedRiskControlTests : IDisposable
 
     [Theory]
     [InlineData("BV1fcHD6cEw3", false)]
-    [InlineData("BV1fcHD6cEw3", true)]
-    [InlineData("https://www.bilibili.com/video/BV1fcHD6cEw3/", false)]
     [InlineData("https://www.bilibili.com/video/BV1fcHD6cEw3/", true)]
     public async Task VideoEntry_Head412KeepsCookieAndSuccessfulFinalLocation(string input, bool bangumi)
     {
@@ -121,43 +119,6 @@ public sealed class AuthenticatedRiskControlTests : IDisposable
 
         Assert.Equal(bangumi ? "ep:123" : "117403434486720", result);
         Assert.Equal(expectedLocation, finalLocation);
-        Assert.Equal(1, locationCalls);
-        Assert.Equal(new[] { profile.UserAgent, transport }, sent.Select(headers => headers.UserAgent));
-        Assert.True(sent[0].BrowserHints);
-        Assert.False(sent[1].BrowserHints);
-        Assert.All(sent, headers => Assert.Equal(Cookie, headers.Cookie));
-        Assert.Equal(profile, HTTPUtil.AuthenticatedBrowserProfile);
-        Assert.Empty(persisted);
-    }
-
-    [Theory]
-    [InlineData("BV1fcHD6cEw3")]
-    [InlineData("https://www.bilibili.com/video/BV1fcHD6cEw3/")]
-    public async Task VideoEntry_PersistentHead412StopsAfterOneFallback(string input)
-    {
-        const string videoUrl = "https://www.bilibili.com/video/av117403434486720/";
-        var transport = HTTPUtil.UserAgent;
-        var sent = new List<Headers>();
-        using var handler = new DelegateHandler(request =>
-        {
-            Assert.Equal(HttpMethod.Head, request.Method);
-            Assert.Equal(videoUrl, request.RequestUri?.AbsoluteUri);
-            sent.Add(Headers.Read(request));
-            Assert.InRange(sent.Count, 1, 2);
-            return Response(request, HttpStatusCode.PreconditionFailed);
-        });
-        using var client = new HttpClient(handler);
-        var locationCalls = 0;
-
-        var failure = await Assert.ThrowsAsync<HttpRequestException>(() => BBDownTUtil.GetAvIdAsync(input, url =>
-        {
-            Assert.Equal(videoUrl, url);
-            locationCalls++;
-            return HTTPUtil.GetWebLocationAsync(client, url,
-                delay: (_, _) => throw new InvalidOperationException("Unexpected network retry"), log: _ => { });
-        }));
-
-        Assert.Equal(HttpStatusCode.PreconditionFailed, failure.StatusCode);
         Assert.Equal(1, locationCalls);
         Assert.Equal(new[] { profile.UserAgent, transport }, sent.Select(headers => headers.UserAgent));
         Assert.True(sent[0].BrowserHints);

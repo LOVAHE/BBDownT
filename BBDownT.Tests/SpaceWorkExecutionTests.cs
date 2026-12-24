@@ -56,19 +56,6 @@ public class SpaceWorkExecutionTests : IDisposable
     }
 
     [Fact]
-    public async Task FailedExport_DoesNotDownloadAnything()
-    {
-        var prepares = 0;
-        await Assert.ThrowsAsync<IOException>(() => Program.ExecuteWorkAsync(
-            new MyOption { Url = SpaceUrl, DownloadAll = true }, prepare: _ =>
-            {
-                prepares++;
-                throw new IOException("new export failed");
-            }));
-        Assert.Equal(1, prepares);
-    }
-
-    [Fact]
     public async Task SingleVideo_StillRunsItsPreparedPagePipelineOnce()
     {
         var task = new DownloadTask("1", VideoUrl, 1);

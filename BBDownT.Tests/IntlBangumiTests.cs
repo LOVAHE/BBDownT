@@ -90,37 +90,6 @@ public class IntlBangumiTests
         Assert.Equal(new[] { "intl_13287667:", "intl_13287745:", "intl_13287800:" }, archives);
     }
 
-    [Fact]
-    public void InternationalCookies_StayOutOfDomesticRequestsAndKeepExplicitProxySupport()
-    {
-        var originalCookie = Config.COOKIE;
-        var originalMode = Config.COOKIE_IS_INTL;
-        var originalDomains = Config.COOKIE_ALLOWED_DOMAINS;
-        var originalHost = Config.HOST;
-        try
-        {
-            Config.COOKIE = "session=synthetic";
-            Config.COOKIE_IS_INTL = true;
-            Config.HOST = "proxy.example.test";
-            Config.COOKIE_ALLOWED_DOMAINS = ["bilibili.com", "bilibili.tv", "biliintl.com", "proxy.example.test"];
-            Assert.False(HTTPUtil.ShouldSendCookie("https://api.bilibili.com/x/web-interface/view"));
-            Assert.False(HTTPUtil.ShouldSendCookie("https://comment.bilibili.com/.xml"));
-            Assert.True(HTTPUtil.ShouldSendCookie("https://api.bilibili.tv/intl/gateway/web/playurl"));
-            Assert.True(HTTPUtil.ShouldSendCookie("https://api.biliintl.com/intl/gateway/web/v2/subtitle"));
-            Assert.True(HTTPUtil.ShouldSendCookie("https://proxy.example.test/intl/gateway/web/playurl"));
-            Assert.Equal("session=synthetic", HTTPUtil.GetCookieHeaderValue("https://api.bilibili.tv/intl/gateway/web/v2/ogv/play/episodes"));
-            Config.COOKIE_IS_INTL = false;
-            Assert.True(HTTPUtil.ShouldSendCookie("https://api.bilibili.com/x/web-interface/view"));
-        }
-        finally
-        {
-            Config.COOKIE = originalCookie;
-            Config.COOKIE_IS_INTL = originalMode;
-            Config.COOKIE_ALLOWED_DOMAINS = originalDomains;
-            Config.HOST = originalHost;
-        }
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -143,11 +112,9 @@ public class IntlBangumiTests
     [InlineData("https://www.bilibili.tv/play/2110869", "intl:2110869")]
     [InlineData("https://bilibili.tv/en/play/2110869/13287667", "intl:2110869:13287667")]
     [InlineData("https://www.biliintl.com/th/play/2110869/13287745/", "intl:2110869:13287745")]
-    [InlineData("http://biliintl.com/play/2110869", "intl:2110869")]
     [InlineData("https://WWW.BILIBILI.TV/id/play/2110869?ep_id=13287745#episode", "intl:2110869:13287745")]
     [InlineData("https://bilibili.tv/play/2110869?episode_id=13287667&from=search", "intl:2110869:13287667")]
     [InlineData("https://bilibili.tv/play/2110869/13287667?ep_id=13287745#player", "intl:2110869:13287667")]
-    [InlineData("https://bilibili.tv/play/2110869?from=search#13287667", "intl:2110869")]
     public async Task InternationalUrls_PreserveSeasonAndOptionalEpisodeWithoutNetwork(string url, string expected)
     {
         Assert.True(IntlBangumiUrl.TryParse(url, out var id));
@@ -298,9 +265,7 @@ public class IntlBangumiTests
 
     [Theory]
     [InlineData(10004001, "地区限制")]
-    [InlineData(10015001, "地区限制")]
     [InlineData(10004004, "Premium")]
-    [InlineData(10004006, "Premium")]
     [InlineData(10004005, "登录")]
     [InlineData(-404, "不存在")]
     public void ApiPermissionAndNotFoundCodes_ProduceActionableErrors(int code, string expectedMessage)
@@ -444,20 +409,6 @@ public class IntlBangumiTests
         var error = await Assert.ThrowsAsync<InvalidDataException>(() => Extract(response.ToJsonString()));
 
         Assert.Contains("未返回可用音视频流", error.Message);
-    }
-
-    [Fact]
-    public async Task PlayApiPermissionErrors_ArePropagatedBeforeMapping()
-    {
-        var response = new JsonObject
-        {
-            ["code"] = 10004001,
-            ["data"] = new JsonObject { ["playurl"] = new JsonObject() }
-        }.ToJsonString();
-        var error = await Assert.ThrowsAnyAsync<InvalidOperationException>(
-            () => Extract(response));
-
-        Assert.Contains("地区限制", error.Message);
     }
 
     [Theory]

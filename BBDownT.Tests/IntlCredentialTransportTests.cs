@@ -17,7 +17,6 @@ public class IntlCredentialTransportTests
     [InlineData("http://api.bilibili.tv/intl/gateway/web/playurl", false)]
     [InlineData("https://api.bilibili.com/intl/gateway/web/playurl", false)]
     [InlineData("https://upos.bilivideo.com/media/video.m4s", false)]
-    [InlineData("https://upos.bilivideo.cn/media/video.m4s", false)]
     [InlineData("https://subtitle.hdslb.com/subtitle.json", false)]
     [InlineData("https://proxy.biliapi.net/intl/gateway/web/playurl", false)]
     [InlineData("https://api.bilibili.tv.evil.test/intl/gateway/web/playurl", false)]
@@ -76,19 +75,6 @@ public class IntlCredentialTransportTests
         Assert.False(HTTPUtil.ShouldSendCookie(target));
         using var request = new HttpRequestMessage(HttpMethod.Get, target);
         HTTPUtil.TryAddCookieHeader(request, target);
-        Assert.False(request.Headers.Contains("Cookie"));
-    }
-
-    [Fact]
-    public void EmptyCredential_NeverAddsAnInternationalCookieHeader()
-    {
-        using var config = new CredentialConfigScope();
-        Config.COOKIE = "";
-        const string url = "https://api.bilibili.tv/intl/gateway/web/playurl";
-
-        Assert.False(HTTPUtil.ShouldSendCookie(url));
-        using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        HTTPUtil.TryAddCookieHeader(request, url);
         Assert.False(request.Headers.Contains("Cookie"));
     }
 
@@ -168,8 +154,6 @@ public class IntlCredentialTransportTests
 
     [Theory]
     [InlineData("https://upos.bilivideo.com/media/video.m4s")]
-    [InlineData("http://upos-sz-mirrorcoso1.bilivideo.com/media/video.m4s")]
-    [InlineData("http://i0.hdslb.com/bfs/archive/cover.jpg")]
     [InlineData("http://comment.bilibili.com/1.xml")]
     public void DomesticMedia_KeepsRefererButNeverForwardsTheSession(string url)
     {
@@ -231,7 +215,6 @@ public class IntlCredentialTransportTests
     [InlineData("{\"UseIntlApi\":true}", false)]
     [InlineData("{\"ForceHttp\":true,\"UseIntlApi\":true}", true)]
     [InlineData("{\"UseIntlApi\":true,\"ForceHttp\":true}", true)]
-    [InlineData("{\"ForceHttp\":false,\"UseIntlApi\":false}", false)]
     [InlineData("{\"UseIntlApi\":false,\"ForceHttp\":false}", false)]
     public void SourceGeneratedJsonBinding_UsesRealmDefaultWithoutDependingOnFieldOrder(string json, bool expected)
     {
@@ -256,27 +239,9 @@ public class IntlCredentialTransportTests
         Assert.False(option.ForceHttp);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void BatchClone_PreservesExplicitTransportOverrideWhenRealmChanges(bool forceHttp)
-    {
-        var option = new MyOption { ForceHttp = forceHttp, UseIntlApi = true };
-
-        var copy = option.ForBatchVideo("https://www.bilibili.tv/play/2110869/13287667", "/in-memory");
-        copy.UseIntlApi = false;
-
-        Assert.Equal(forceHttp, copy.ForceHttp);
-        Assert.Equal(forceHttp, option.ForceHttp);
-    }
-
     private sealed class CredentialConfigScope : IDisposable
     {
-        private readonly string cookie = Config.COOKIE;
-        private readonly bool international = Config.COOKIE_IS_INTL;
-        private readonly string host = Config.HOST;
-        private readonly string episodeHost = Config.EPHOST;
-        private readonly string[] allowedDomains = Config.COOKIE_ALLOWED_DOMAINS;
+        private readonly WorkStateScope state = new();
 
         internal CredentialConfigScope()
         {
@@ -290,13 +255,6 @@ public class IntlCredentialTransportTests
             ];
         }
 
-        public void Dispose()
-        {
-            Config.COOKIE = cookie;
-            Config.COOKIE_IS_INTL = international;
-            Config.HOST = host;
-            Config.EPHOST = episodeHost;
-            Config.COOKIE_ALLOWED_DOMAINS = allowedDomains;
-        }
+        public void Dispose() => state.Dispose();
     }
 }

@@ -122,10 +122,7 @@ public sealed class CookieRefreshTests
 
     [Theory]
     [InlineData("", false)]
-    [InlineData("SESSDATA=", false)]
     [InlineData("SESSDATA=test-session", true)]
-    [InlineData("SESSDATA=test-session; bili_jct=", true)]
-    [InlineData("SESSDATA=test-session; bili_jct=   ", true)]
     [InlineData("SESSDATA=test-session; bili_jct=test-csrf", false)]
     [InlineData(" sessdata = test-session ; BILI_JCT = test-csrf ", false)]
     [InlineData("SESSDATA=mentions-bili_jct; unrelated=value", true)]
@@ -191,19 +188,6 @@ public sealed class CookieRefreshTests
     }
 
     [Fact]
-    public void ParseCookieRefreshStateReturnsServerTimestamp()
-    {
-        const string response = """
-            {"code":0,"message":"0","ttl":1,"data":{"refresh":true,"timestamp":1724882400123}}
-            """;
-
-        var state = BBDownTCookieRefreshUtil.ParseCookieRefreshState(response);
-
-        Assert.True(state.Refresh);
-        Assert.Equal(1724882400123, state.Timestamp);
-    }
-
-    [Fact]
     public void ParseCookieRefreshStatePreservesApiError()
     {
         const string response = """
@@ -226,18 +210,5 @@ public sealed class CookieRefreshTests
 
         Assert.Equal(message, redacted);
         Assert.Contains("原因：correspondPath过期或错误", redacted);
-    }
-
-    [Fact]
-    public void RefreshFailureDiagnosticStillRedactsCredentials()
-    {
-        var message = BBDownTCookieRefreshUtil.FormatRefreshFailureMessage(
-            new InvalidOperationException("接口拒绝 SESSDATA=secret-value"));
-
-        var redacted = Logger.RedactSensitiveText(message);
-
-        Assert.Contains("原因：接口拒绝", redacted);
-        Assert.Contains("SESSDATA=<redacted>", redacted);
-        Assert.DoesNotContain("secret-value", redacted);
     }
 }

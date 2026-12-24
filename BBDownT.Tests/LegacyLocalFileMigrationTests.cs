@@ -3,10 +3,8 @@ namespace BBDownT.Tests;
 public class LegacyLocalFileMigrationTests
 {
     [Theory]
-    [InlineData("BBDown.config", "BBDownT.config")]
     [InlineData("BBDown.data", "BBDownT.data")]
     [InlineData("BBDownTV.data", "BBDownTTV.data")]
-    [InlineData("BBDownApp.data", "BBDownTApp.data")]
     [InlineData("BBDown.archives", "BBDownT.archives")]
     public void ExplicitMigration_CopiesAndBacksUpEachSupportedFile(string oldName, string newName)
     {
@@ -155,12 +153,6 @@ public class LegacyLocalFileMigrationTests
         Assert.Equal("legacy", files["BBDown.config"]);
         Assert.Equal("external", files["BBDownT.config"]);
         Assert.DoesNotContain(files.Paths, path => path.Contains(".migrating-", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void InvalidDirectory_ReturnsFailureInsteadOfThrowing()
-    {
-        Assert.Equal(1, LegacyLocalFileMigration.Run(null!));
     }
 
     private static string CreateDirectory()

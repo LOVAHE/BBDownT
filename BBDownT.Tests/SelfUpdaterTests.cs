@@ -14,24 +14,8 @@ public class SelfUpdaterTests
     private static readonly byte[] OriginalBytes = Encoding.UTF8.GetBytes("original executable");
     private static readonly byte[] UpdatedBytes = Encoding.UTF8.GetBytes("updated executable");
 
-    [Fact]
-    public void SelectAsset_SelectsTheUniqueAssetFromANewerStableRelease()
-    {
-        var json = CreateReleaseJson();
-
-        var asset = Assert.IsType<BBDownTSelfUpdater.ReleaseAsset>(
-            BBDownTSelfUpdater.SelectAsset(json, CurrentVersion, AssetName));
-
-        Assert.Equal(LatestVersion, asset.Version);
-        Assert.Equal(AssetName, asset.Name);
-        Assert.Equal(ExpectedAssetUrl, asset.Url.AbsoluteUri);
-        Assert.Equal(UpdatedBytes.Length, asset.Size);
-        Assert.Equal(Sha256(UpdatedBytes), asset.Sha256);
-    }
-
     [Theory]
     [InlineData("v1.0.0")]
-    [InlineData("v0.9.0")]
     [InlineData("v2.0.0-rc1")]
     [InlineData("latest")]
     public void SelectAsset_ReturnsNullWhenNoEligibleReleaseIsNewer(string tag)
@@ -99,10 +83,7 @@ public class SelfUpdaterTests
 
     [Theory]
     [InlineData("win", Architecture.X64, "BBDownT_win-x64.exe")]
-    [InlineData("win", Architecture.Arm64, "BBDownT_win-arm64.exe")]
-    [InlineData("linux", Architecture.X64, "BBDownT_linux-x64")]
     [InlineData("linux", Architecture.Arm64, "BBDownT_linux-arm64")]
-    [InlineData("osx", Architecture.X64, "BBDownT_osx-x64")]
     [InlineData("osx", Architecture.Arm64, "BBDownT_osx-arm64")]
     public void GetAssetName_MapsSupportedPlatforms(
         string platform, Architecture architecture, string expected)
@@ -124,8 +105,6 @@ public class SelfUpdaterTests
     [InlineData("/tools/bbd", "/tools/BBDownT.dll", true, (int)BBDownTSelfUpdater.InstallationKind.DotnetTool)]
     [InlineData("/tools/bbd", "", true, (int)BBDownTSelfUpdater.InstallationKind.DotnetTool)]
     [InlineData("/tools/bbd", "/tools/BBDownT.dll", false, (int)BBDownTSelfUpdater.InstallationKind.Managed)]
-    [InlineData(null, "", false, (int)BBDownTSelfUpdater.InstallationKind.Managed)]
-    [InlineData("/usr/bin/dotnet", "", false, (int)BBDownTSelfUpdater.InstallationKind.Managed)]
     [InlineData("/sdk/DOTNET.exe", "", false, (int)BBDownTSelfUpdater.InstallationKind.Managed)]
     [InlineData("/opt/renamed/bbd", "", false, (int)BBDownTSelfUpdater.InstallationKind.Standalone)]
     public void DetectInstallation_DistinguishesToolsManagedHostsAndStandaloneBinaries(

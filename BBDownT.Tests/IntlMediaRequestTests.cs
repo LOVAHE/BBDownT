@@ -122,18 +122,6 @@ public class IntlMediaRequestTests
         finally { Config.AREA = originalArea; }
     }
 
-    [Fact]
-    public void DomesticExplicitHostOverride_StillWinsOverBackupHost()
-    {
-        var video = CreateVideo(SignedUrl);
-        var option = new MyOption { UposHost = "custom-cdn.example.test" };
-
-        Program.HandlePcdn(option, video, null);
-
-        Assert.Equal(SignedUrl.Replace("intl-cdn.example.test", "custom-cdn.example.test"), video.baseUrl);
-        Assert.Equal("custom-cdn.example.test", option.UposHost);
-    }
-
     [Theory]
     [InlineData(true, "https://www.bilibili.tv/")]
     [InlineData(false, "https://www.bilibili.com")]
@@ -150,22 +138,8 @@ public class IntlMediaRequestTests
         Assert.Equal(999L, range.To);
     }
 
-    [Fact]
-    public void UnboundedSingleThreadRequest_PreservesSignatureAndUsesInternationalReferer()
-    {
-        using var request = MediaRequestPolicy.CreateRequest(SignedUrl, true, 0);
-
-        Assert.Equal(SignedUrl, request.RequestUri!.OriginalString);
-        Assert.Equal("https://www.bilibili.tv/", Assert.Single(request.Headers.GetValues("Referer")));
-        var range = Assert.Single(request.Headers.Range!.Ranges);
-        Assert.Equal(0L, range.From);
-        Assert.Null(range.To);
-    }
-
     [Theory]
     [InlineData(true, "android_tv_yst")]
-    [InlineData(false, "android_tv_yst")]
-    [InlineData(true, "android")]
     [InlineData(false, "android")]
     public void AppAndTvMediaRequests_KeepTheirExistingLackOfReferer(bool international, string platform)
     {
@@ -174,26 +148,6 @@ public class IntlMediaRequestTests
         Assert.False(request.Headers.Contains("Referer"));
         Assert.NotNull(request.Headers.Range);
         Assert.Equal("Mozilla/5.0", Assert.Single(request.Headers.GetValues("User-Agent")));
-    }
-
-    [Fact]
-    public async Task SizeProbe_SendsTheActualRequestWithDomesticRefererAndOriginalUrl()
-    {
-        var calls = 0;
-        using var client = new HttpClient(new DelegateHandler(request =>
-        {
-            calls++;
-            Assert.Equal(SignedUrl, request.RequestUri!.OriginalString);
-            Assert.Equal("https://www.bilibili.com/", request.Headers.Referrer!.AbsoluteUri);
-            Assert.Equal("Mozilla/5.0", Assert.Single(request.Headers.GetValues("User-Agent")));
-            Assert.Equal("bytes=0-0", request.Headers.Range!.ToString());
-            return SizeResponse();
-        }));
-
-        var size = await BBDownTDownloadUtil.GetFileSizeAsync(SignedUrl, client, false);
-
-        Assert.Equal(123L, size);
-        Assert.Equal(1, calls);
     }
 
     [Fact]

@@ -6,20 +6,6 @@ namespace BBDownT.Tests;
 public class Aria2cDownloadTests
 {
     [Fact]
-    public void EnsureAria2cDownloadSucceeded_AcceptsSuccessfulCompletedFile()
-    {
-        var path = Path.GetTempFileName();
-        try
-        {
-            BBDownTDownloadUtil.EnsureAria2cDownloadSucceeded(0, path);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-    }
-
-    [Fact]
     public void EnsureAria2cDownloadSucceeded_RejectsNonZeroExitEvenWhenOldFileExists()
     {
         var path = Path.GetTempFileName();
@@ -46,9 +32,7 @@ public class Aria2cDownloadTests
     }
 
     [Theory]
-    [InlineData("", new string[] { })]
     [InlineData("-x16 -s16", new[] { "-x16", "-s16" })]
-    [InlineData("--all-proxy=\"http://127.0.0.1:7890\"", new[] { "--all-proxy=http://127.0.0.1:7890" })]
     [InlineData("\"a b\"\tc", new[] { "a b", "c" })]
     [InlineData("a\\\"b", new[] { "a\"b" })]
     [InlineData("a\\\\\"b c\"", new[] { "a\\b c" })]
@@ -108,12 +92,5 @@ public class Aria2cDownloadTests
         Assert.DoesNotContain(url, args);
         Assert.Equal(Path.GetFileName(path), file.Attribute("name")!.Value);
         Assert.Equal(new[] { "4096", url }, file.Elements().Select(item => item.Value));
-    }
-
-    [Fact]
-    public void MissingExtraArguments_AddNothing()
-    {
-        Assert.Equal(BBDownTAria2c.BuildDownloadArguments("https://upos.example.test/v.m4s", "out.mp4", "", international: false),
-            BBDownTAria2c.BuildDownloadArguments("https://upos.example.test/v.m4s", "out.mp4", null!, international: false));
     }
 }

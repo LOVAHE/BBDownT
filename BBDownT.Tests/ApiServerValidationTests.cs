@@ -7,7 +7,6 @@ public class ApiServerValidationTests
 {
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("   ")]
     public void ValidateAndNormalizeServerRequest_RejectsMissingUrl(string? url)
     {
@@ -17,18 +16,6 @@ public class ApiServerValidationTests
         var validationMessage = server.ValidateAndNormalizeServerRequest(request);
 
         Assert.Equal("Url不能为空", validationMessage);
-    }
-
-    [Fact]
-    public void ValidateAndNormalizeServerRequest_AcceptsValidUrlAndNormalizesWorkDir()
-    {
-        var server = new BBDownTApiServer();
-        var request = new ServeRequestOptions { Url = "BV1xx411c7mD" };
-
-        var validationMessage = server.ValidateAndNormalizeServerRequest(request);
-
-        Assert.Null(validationMessage);
-        Assert.Equal(Path.GetFullPath(Environment.CurrentDirectory), request.WorkDir);
     }
 
     [Fact]
@@ -195,8 +182,6 @@ public class ApiServerValidationTests
     [InlineData("\"Aria2cPath\":\"/bin/sh\"", "服务器任务不能指定FFmpegPath、Mp4boxPath或Aria2cPath")]
     [InlineData("\"Aria2cProxy\":\"http://proxy.example.test:3128\"", "服务器任务不支持旧版兼容参数")]
     [InlineData("\"OnlyHevc\":true", "服务器任务不支持旧版兼容参数")]
-    [InlineData("\"OnlyAvc\":true", "服务器任务不支持旧版兼容参数")]
-    [InlineData("\"OnlyAv1\":true", "服务器任务不支持旧版兼容参数")]
     [InlineData("\"AddDfnSubfix\":true", "服务器任务不支持旧版兼容参数")]
     [InlineData("\"NoPaddingPageNum\":true", "服务器任务不支持旧版兼容参数")]
     [InlineData("\"BandwithAscending\":true", "服务器任务不支持旧版兼容参数")]

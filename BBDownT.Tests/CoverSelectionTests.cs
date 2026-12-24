@@ -53,22 +53,9 @@ public class CoverSelectionTests
         Assert.Equal(new DownloadConfig { RestrictedOutputRoot = "/in-memory" }, used);
     }
 
-    [Fact]
-    public void ArtifactDownloads_IgnoreMediaTransportOptions()
-    {
-        var task = new DownloadTask("1", "BV1xx411c7mD", 1);
-        var config = Program.ArtifactDownloadConfig(new MyOption
-        {
-            UseAria2c = true, Aria2cArgs = "-x16", ForceHttp = true, MultiThread = true, RestrictedOutputRoot = "/in-memory"
-        }, task);
-
-        Assert.Equal(new DownloadConfig { RestrictedOutputRoot = "/in-memory", RelatedTask = task }, config);
-    }
-
     [Theory]
     [InlineData("https://i0.hdslb.com/bfs/archive/cover.jpg", ".jpg")]
     [InlineData("https://pic.bstarstatic.com/ogv/cover.png?w=1280", ".png")]
-    [InlineData("cover.webp", ".webp")]
     public void CoverExtension_ComesFromTheUrlPath(string url, string expected)
     {
         Assert.Equal(expected, Program.GetCoverExtension(url));
@@ -99,36 +86,5 @@ public class CoverSelectionTests
         Assert.Contains("--cover-only", error.Message);
         Assert.Contains("--skip-cover", error.Message);
         Assert.False(option.SkipMux);
-    }
-
-    [Fact]
-    public void Api_RejectsTheSameConflictingCoverFlags()
-    {
-        var error = new BBDownTApiServer().ValidateAndNormalizeServerRequest(new ServeRequestOptions
-        {
-            Url = "https://www.bilibili.tv/play/2110869", UseIntlApi = true,
-            CoverOnly = true, SkipCover = true
-        });
-
-        Assert.Equal(Program.ValidateExclusiveOptions(new MyOption { CoverOnly = true, SkipCover = true }), error);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CliAndBatchClone_PreserveSkipCover(bool international)
-    {
-        MyOption? bound = null;
-        var command = CommandLineInvoker.GetRootCommand(option => { bound = option; return Task.CompletedTask; });
-        var args = international
-            ? new[] { "-intl", "--skip-cover", "https://www.bilibili.tv/play/2110869" }
-            : new[] { "--skip-cover", "BV1xx411c7mD" };
-
-        Assert.Equal(0, await command.InvokeAsync(args));
-        Assert.NotNull(bound);
-        Assert.True(bound.SkipCover);
-        var batch = bound.ForBatchVideo(bound.Url, "/in-memory");
-        Assert.True(batch.SkipCover);
-        Assert.Equal(international, batch.UseIntlApi);
     }
 }

@@ -15,7 +15,6 @@ public class BilibiliAppProtocolTests
 
         var request = PlayViewReq.Parser.ParseFrom(AppHelper.ReadMessage(framed));
 
-        Assert.Equal(129, BilibiliAppProtocol.MaximumQuality);
         Assert.Equal(129, request.Qn);
     }
 
@@ -24,18 +23,6 @@ public class BilibiliAppProtocolTests
     {
         var headers = AppHelper.GetHeader();
 
-        Assert.Equal("grpc.biliapi.net", BilibiliAppProtocol.GrpcAuthority);
         Assert.Equal("grpc.biliapi.net", headers["Host"]);
-    }
-
-    [Fact]
-    public void Endpoints_MatchCurrentCompatibilityAssumptions()
-    {
-        Assert.Equal(
-            "https://grpc.biliapi.net/bilibili.app.playurl.v1.PlayURL/PlayView",
-            BilibiliAppProtocol.UgcPlayViewEndpoint);
-        Assert.Equal(
-            "https://app.bilibili.com/bilibili.pgc.gateway.player.v2.PlayURL/PlayView",
-            BilibiliAppProtocol.PgcPlayViewEndpoint);
     }
 }

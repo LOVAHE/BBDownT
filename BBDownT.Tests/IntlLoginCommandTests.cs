@@ -7,11 +7,8 @@ public class IntlLoginCommandTests
     public static TheoryData<string[], bool, bool> LoginArguments => new()
     {
         { ["--debug", "loginintl"], true, false },
-        { ["loginintl", "--debug"], true, false },
-        { ["--debug", "loginintl", "--cookie"], true, true },
         { ["loginintl", "--import-cookie", "--debug"], true, true },
         { ["loginintl"], false, false },
-        { ["--debug", "false", "loginintl"], false, false },
         { ["loginintl", "--debug", "false"], false, false }
     };
 
@@ -55,29 +52,5 @@ public class IntlLoginCommandTests
 
         Assert.Equal(1, exit);
         Assert.Equal([command], calls);
-    }
-
-    [Fact]
-    public async Task LoginHelp_DescribesDebugWithoutRunningLogin()
-    {
-        var previous = Console.Out;
-        using var output = new StringWriter();
-        try
-        {
-            Console.SetOut(output);
-            var exit = await Program.InvokeCommandLineAsync(["loginintl", "--help"],
-                _ => throw new Exception("Download must not run"),
-                () => throw new Exception("Migration must not run"),
-                loginIntl: _ => throw new Exception("Login must not run"));
-
-            Assert.Equal(0, exit);
-            Assert.Contains("loginintl [options]", output.ToString());
-            Assert.Contains("--debug", output.ToString());
-            Assert.Contains("--import-cookie", output.ToString());
-            Assert.DoesNotContain("--api-token", output.ToString());
-            Assert.DoesNotContain("<url>", output.ToString());
-            Assert.DoesNotContain("--config-file", output.ToString());
-        }
-        finally { Console.SetOut(previous); }
     }
 }

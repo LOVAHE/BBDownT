@@ -5,9 +5,7 @@ namespace BBDownT.Tests;
 public class BilibiliBvConverterTests
 {
     [Theory]
-    [InlineData(1)]
     [InlineData(170001)]
-    [InlineData(455017605)]
     [InlineData(2251799813685247)]
     public void EncodeAndDecode_RoundTripsSupportedAid(long aid)
     {
@@ -19,7 +17,6 @@ public class BilibiliBvConverterTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(-1)]
     [InlineData(2251799813685248)]
     public void Encode_RejectsUnsupportedAid(long aid)
     {

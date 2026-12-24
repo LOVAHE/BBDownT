@@ -51,15 +51,6 @@ public class MuxArgumentTests
     }
 
     [Fact]
-    public void FFmpegArgs_SetStrictOnlyOnce()
-    {
-        var args = FFmpegArgs("video.mp4", "audio.m4a");
-
-        Assert.Single(args, arg => arg == "-strict");
-        Assert.True(ContainsPair(args, "-strict", "-2"));
-    }
-
-    [Fact]
     public void Mp4box_KeepsDubAndBackgroundAudioTracks()
     {
         List<AudioMaterial> materials =

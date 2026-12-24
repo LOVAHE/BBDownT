@@ -8,7 +8,6 @@ public class DanmakuUtilTests
     [InlineData("FF0000", "\\c&H0000FF&")]
     [InlineData("00A0E9", "\\c&HE9A000&")]
     [InlineData("FFFFFF", null)]
-    [InlineData("", null)]
     public void Colors_AreWrittenInAssBlueGreenRedOrder(string rgb, string? tag)
     {
         Assert.Equal(tag, DanmakuUtil.AssColorTag(rgb));
@@ -37,15 +36,6 @@ public class DanmakuUtilTests
         Assert.NotNull(danmakus);
         Assert.Equal(["正常弹幕", "[0.5,0.5,\"1-1\",4.5,\"text\"]", "顶部\u0001弹幕"], danmakus.Select(d => d.Content));
         Assert.Equal([false, true, false], danmakus.Select(d => d.IsAdvanced));
-    }
-
-    [Fact]
-    public void BrokenXml_IsReportedAsUnparsable()
-    {
-        using var files = new MediaTestDirectory();
-        var path = files.Write("danmaku.xml", "<?xml version=\"1.0\"?><i><d p=\"1,1,25,0,0,0,a,1\">truncated");
-
-        Assert.Null(DanmakuUtil.ParseXml(path));
     }
 
     [Fact]

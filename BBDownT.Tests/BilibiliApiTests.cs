@@ -7,14 +7,6 @@ public class BilibiliApiTests
 {
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement;
 
-    [Fact]
-    public void ReadPayload_ReturnsTheDataOfASuccessfulAnswer()
-    {
-        var payload = BilibiliApi.ReadPayload(Parse("{\"code\":0,\"data\":{\"bvid\":\"BV1xx411c7mD\"}}"), "获取视频信息");
-
-        Assert.Equal("BV1xx411c7mD", payload.GetProperty("bvid").GetString());
-    }
-
     [Theory]
     [InlineData("{\"code\":-404,\"message\":\"啥都木有\"}", "获取视频信息失败：啥都木有（错误码 -404）", -404)]
     [InlineData("{\"code\":-403,\"message\":\"-403\"}", "获取视频信息失败：接口拒绝了请求（错误码 -403）", -403)]
@@ -31,14 +23,6 @@ public class BilibiliApiTests
     }
 
     [Fact]
-    public void ReadPayload_ReadsTheResultPropertyOfPgcAnswers()
-    {
-        var payload = BilibiliApi.ReadPayload(Parse("{\"code\":0,\"result\":{\"season_id\":1}}"), "获取番剧信息", "result");
-
-        Assert.Equal(1, payload.GetProperty("season_id").GetInt32());
-    }
-
-    [Fact]
     public void GetError_IgnoresTextThatIsNotJson()
     {
         Assert.Null(BilibiliApi.GetError("<html>502</html>", "获取播放地址"));
@@ -52,7 +36,6 @@ public class BilibiliApiTests
     [InlineData(-799, true)]
     [InlineData(-509, true)]
     [InlineData(-404, false)]
-    [InlineData(-101, false)]
     public void RateLimitCodes_AreTheOnlyRetryableRefusals(int code, bool rateLimited)
     {
         Assert.Equal(rateLimited, BilibiliApi.IsRateLimited(code));

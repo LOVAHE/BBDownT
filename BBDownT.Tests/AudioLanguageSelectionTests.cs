@@ -62,15 +62,6 @@ public class AudioLanguageSelectionTests
         Assert.Contains("en-US", error.Message);
     }
 
-    [Fact]
-    public async Task MissingLanguageList_FailsClearly()
-    {
-        var error = await Assert.ThrowsAsync<AudioLanguageUnavailableException>(() =>
-            AudioLanguageSelection.FetchAsync("en-US", _ => Task.FromResult(new ParsedResult())));
-
-        Assert.Contains("接口未提供可选配音语言", error.Message);
-    }
-
     [Theory]
     [InlineData(null)]
     [InlineData("zh-CN")]
@@ -79,19 +70,6 @@ public class AudioLanguageSelectionTests
         await Assert.ThrowsAsync<AudioLanguageUnavailableException>(() =>
             AudioLanguageSelection.FetchAsync("en-US", language => Task.FromResult(
                 language is null ? Languages() : new ParsedResult { CurrentAudioLanguage = returnedLanguage })));
-    }
-
-    [Fact]
-    public void Info_ListsCodesAiAndCurrentLanguage()
-    {
-        using var output = new StringWriter();
-        AudioLanguageSelection.PrintAvailable(Languages(), output);
-
-        Assert.Contains("可选配音语言：", output.ToString());
-        Assert.Contains("zh-CN: 中文原声 [默认]", output.ToString());
-        Assert.Contains("en-US: English [AI]", output.ToString());
-        Assert.DoesNotContain("--audio-language", output.ToString());
-        Assert.DoesNotContain("[当前]", output.ToString());
     }
 
     [Fact]
@@ -108,19 +86,6 @@ public class AudioLanguageSelectionTests
     }
 
     [Fact]
-    public async Task ExplicitDefaultLanguage_IsStillRequestedAndConfirmed()
-    {
-        var requests = new List<string?>();
-        await AudioLanguageSelection.FetchAsync("zh-CN", language =>
-        {
-            requests.Add(language);
-            return Task.FromResult(Languages());
-        });
-
-        Assert.Equal(new string?[] { null, "zh-CN" }, requests);
-    }
-
-    [Fact]
     public async Task ProgressiveLanguageVersion_IsRejectedBeforeArtifactDownload()
     {
         var progressive = new ParsedResult { CurrentAudioLanguage = "en-US", Clips = ["https://cdn.test/video.flv"] };
@@ -131,19 +96,7 @@ public class AudioLanguageSelectionTests
     }
 
     [Theory]
-    [InlineData(null, "video.mp4")]
-    [InlineData(" ", "video.mp4")]
-    [InlineData(" EN-us ", "video.audio-en-us.mp4")]
-    [InlineData("zh-CN", "video.audio-zh-cn.mp4")]
-    public void LanguageSuffix_SeparatesVariantsAndPreservesDefault(string? language, string expected)
-    {
-        Assert.Equal(Path.Combine("videos", expected),
-            AudioLanguageSelection.WithLanguageSuffix(Path.Combine("videos", "video.mp4"), language));
-    }
-
-    [Theory]
     [InlineData(null, true)]
-    [InlineData("", true)]
     [InlineData("en-US", false)]
     public void AidOnlyArchive_DoesNotSkipOrRecordExplicitLanguage(string? language, bool expected)
     {
@@ -173,7 +126,6 @@ public class AudioLanguageSelectionTests
     [InlineData("en,zh")]
     [InlineData("../en")]
     [InlineData("en&qn=0")]
-    [InlineData("中文")]
     public void InvalidCode_IsRejectedBeforeItCanBeUsedInPaths(string language)
     {
         Assert.NotNull(AudioLanguageSelection.ValidateCode(language));

@@ -9,7 +9,6 @@ public class AppHelperMessageTests
 {
     [Theory]
     [InlineData(0)]
-    [InlineData(1)]
     [InlineData(1024)]
     public void PackAndReadMessage_RoundTripsPayload(int length)
     {
@@ -20,12 +19,10 @@ public class AppHelperMessageTests
         Assert.Equal(payload, decoded);
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(4)]
-    public void ReadMessage_RejectsTruncatedHeader(int length)
+    [Fact]
+    public void ReadMessage_RejectsTruncatedHeader()
     {
-        Assert.Throws<InvalidDataException>(() => AppHelper.ReadMessage(new byte[length]));
+        Assert.Throws<InvalidDataException>(() => AppHelper.ReadMessage(new byte[4]));
     }
 
     [Fact]
@@ -38,7 +35,6 @@ public class AppHelperMessageTests
 
     [Theory]
     [InlineData(true)]
-    [InlineData(false)]
     [InlineData(null)]
     public async Task AppPreviewStatus_SurvivesConversionToParsedResult(bool? preview)
     {

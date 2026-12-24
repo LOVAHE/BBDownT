@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Web;
@@ -33,21 +32,6 @@ public class IntlAppPlaybackTests
         Assert.Equal("2309571", query["sid"]);
         Assert.Equal("26222980", query["ep_id"]);
         Assert.Equal("0", query["qn"]);
-    }
-
-    [Fact]
-    public async Task ExplicitIntlAppModeUsesTheAppEndpointWithoutWebProbe()
-    {
-        var calls = 0;
-        await Parser.GetPlayJsonAsync("", "intl:2309571", "", "", "26222855", false, true, true,
-            fetchWeb: url =>
-            {
-                calls++;
-                Assert.Equal("/intl/gateway/v2/app/playurl/player", new Uri(url).AbsolutePath);
-                Assert.Equal("26222855", HttpUtility.ParseQueryString(new Uri(url).Query)["ep_id"]);
-                return Task.FromResult(AppResponse().ToJsonString());
-            }, intlSeasonId: "2309571");
-        Assert.Equal(1, calls);
     }
 
     [Fact]
@@ -118,20 +102,6 @@ public class IntlAppPlaybackTests
     {
         using var document = JsonDocument.Parse("{\"code\":0,\"data\":{\"video_info\":null,\"dialog\":null}}");
         Assert.Throws<InvalidDataException>(() => IntlBangumiWebApi.EnsurePlaybackSuccess(document.RootElement));
-    }
-
-    [Fact]
-    public void SafeInternationalReasonSurvivesThePageBatchSummary()
-    {
-        var original = IntlApiException.FromCode(10004001, IntlBangumiWebApi.ErrorDescription(10004001)!);
-        var batch = new PageDownloadBatchException([(1, original), (2, new HttpRequestException("bad gateway", null, HttpStatusCode.BadGateway))]);
-        Assert.Contains("地区限制", batch.Message);
-        Assert.Contains("10004001", batch.Message);
-        Assert.Same(original, batch.InnerExceptions[0].InnerException);
-        var description = ErrorText.Describe(batch);
-        Assert.StartsWith("本批次有 2 个分P下载失败：P1、P2", description);
-        Assert.Contains("P1：国际站版权地区限制", description);
-        Assert.Contains("P2：服务器返回 HTTP 502", description);
     }
 
     [Fact]

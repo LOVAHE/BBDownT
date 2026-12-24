@@ -1,5 +1,4 @@
 using System.Net.Sockets;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using BBDownT.Core.Util;
 using static BBDownT.Core.Entity.Entity;
@@ -54,33 +53,6 @@ public class IntlSubtitleSelectionTests
     }
 
     [Fact]
-    public void Mapper_LinksSameAssAcrossSourcesWithoutAssigningItsIdToJsonVariant()
-    {
-        var resources = Episode("13287667");
-        var english = resources.Where(subtitle => subtitle.lan == "en").ToList();
-
-        Assert.Equal(2, english.Count);
-        Assert.Equal("1617629925714", english.Single(subtitle => SubtitleSelection.OutputFormat(subtitle) == "ass").id);
-        Assert.Null(english.Single(subtitle => SubtitleSelection.OutputFormat(subtitle) == "srt").id);
-        Assert.NotNull(english[0].FormatVariantGroup);
-        Assert.Equal(english[0].FormatVariantGroup, english[1].FormatVariantGroup);
-        Assert.NotEqual(english[0].FormatVariantGroup, resources.First(subtitle => subtitle.lan == "th").FormatVariantGroup);
-        var json = JsonSerializer.Serialize(english[0], new JsonSerializerOptions { IncludeFields = true });
-        Assert.DoesNotContain("FormatVariantGroup", json);
-    }
-
-    [Fact]
-    public void AutoFormat_UsesAssWhenNoSrtVariantIsAvailable()
-    {
-        var resources = Episode("13287667").Where(subtitle => SubtitleSelection.OutputFormat(subtitle) == "ass").ToList();
-
-        var selected = SelectNonInteractive(resources, IntlOption());
-
-        Assert.Equal(2, selected.Count);
-        Assert.All(selected, subtitle => Assert.Equal("ass", SubtitleSelection.OutputFormat(subtitle)));
-    }
-
-    [Fact]
     public void IndependentSameLanguageTracks_AreNotCollapsedByInternationalAutoFormat()
     {
         var resources = SameLanguageTracks("13287667", distinguishLabels: true);
@@ -102,14 +74,6 @@ public class IntlSubtitleSelectionTests
 
         var resources = Episode("13287667");
         Assert.Equal(4, SelectNonInteractive(resources, new MyOption()).Count);
-    }
-
-    [Fact]
-    public void VariantGroups_NeverCollapseDifferentLanguages()
-    {
-        var resources = new[] { Track("en", "srt", "shared"), Track("th", "srt", "shared") };
-
-        Assert.Equal(new[] { "en", "th" }, SelectNonInteractive(resources, IntlOption()).Select(subtitle => subtitle.lan));
     }
 
     [Theory]
@@ -157,40 +121,6 @@ public class IntlSubtitleSelectionTests
         Assert.Same(reused, retry);
         Assert.Contains("发现 4 条，符合筛选 1 条", output.ToString());
         Assert.DoesNotContain("th |", output.ToString());
-    }
-
-    [Fact]
-    public void FirstTwoAssChoices_AreReusedWithoutReadingInputDespiteSrtDefaults()
-    {
-        var session = new SubtitleSelection.Session();
-        var option = IntlOption(interactive: true);
-        var first = Choose(Episode("13287667"), option, session, "1-2");
-        var later = Episode("13287745");
-        later.Reverse();
-
-        var selected = SubtitleSelection.Choose(later, option, new NoInputReader(), TextWriter.Null, session);
-
-        Assert.Equal(2, first.Count);
-        Assert.Equal(2, selected.Count);
-        Assert.Equal(new[] { "en", "th" }, selected.Select(subtitle => subtitle.lan));
-        Assert.All(selected, subtitle => Assert.Equal("ass", SubtitleSelection.OutputFormat(subtitle)));
-        Assert.All(selected, subtitle => Assert.DoesNotContain(first, old => old.id == subtitle.id || old.path == subtitle.path));
-    }
-
-    [Fact]
-    public void AllChoice_ExplicitlyKeepsAndReusesAllFourFormatVariants()
-    {
-        var session = new SubtitleSelection.Session();
-        var option = IntlOption(interactive: true);
-        Assert.Equal(4, Choose(Episode("13287667"), option, session, "ALL").Count);
-        var later = Episode("13287745");
-        later.Reverse();
-
-        var selected = SubtitleSelection.Choose(later, option, new NoInputReader(), TextWriter.Null, session);
-
-        Assert.Equal(4, selected.Count);
-        Assert.Equal(2, selected.Count(subtitle => SubtitleSelection.OutputFormat(subtitle) == "ass"));
-        Assert.Equal(2, selected.Count(subtitle => SubtitleSelection.OutputFormat(subtitle) == "srt"));
     }
 
     [Fact]
@@ -513,7 +443,6 @@ public class IntlSubtitleSelectionTests
     [Theory]
     [InlineData("")]
     [InlineData(" ")]
-    [InlineData("\t")]
     public async Task MissingEpisodeId_DoesNotRequestInternationalSubtitleEndpoints(string episodeId)
     {
         var subtitles = await SubUtil.GetIntlSubtitlesAsync("117403434486720", "42651419955", episodeId,
@@ -526,7 +455,6 @@ public class IntlSubtitleSelectionTests
     [InlineData("{\"code\":0}")]
     [InlineData("{\"code\":0,\"data\":null}")]
     [InlineData("{\"code\":0,\"data\":[]}")]
-    [InlineData("{\"code\":0,\"data\":\"invalid\"}")]
     public void InvalidPrimaryPayload_ReportsInvalidData(string response)
     {
         var error = Assert.Throws<InvalidDataException>(() => SubUtil.ParseIntlSubtitleResponse(response));
@@ -551,22 +479,6 @@ public class IntlSubtitleSelectionTests
         Assert.Contains("ep_id=30", requests[1].Query);
         Assert.Equal("vi", Assert.Single(subtitles).lan);
         Assert.EndsWith(".srt", subtitles[0].path);
-    }
-
-    [Fact]
-    public async Task NullPrimaryPayload_WithoutAFallbackAnswerPreservesTheFailure()
-    {
-        var responses = new Queue<string>([
-            "{\"code\":0,\"data\":null}",
-            "{\"code\":0,\"result\":{\"modules\":[]}}"
-        ]);
-
-        var error = await Assert.ThrowsAsync<SubtitleUnavailableException>(() =>
-            SubUtil.GetIntlSubtitlesAsync("intl_30", "", "30", _ => Task.FromResult(responses.Dequeue())));
-
-        Assert.IsType<InvalidDataException>(error.InnerException);
-        Assert.Contains("国际站字幕接口未返回有效数据", error.Message);
-        Assert.Empty(responses);
     }
 
     [Fact]

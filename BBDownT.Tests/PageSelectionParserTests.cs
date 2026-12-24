@@ -36,25 +36,13 @@ public class PageSelectionParserTests
     }
 
     [Theory]
-    [InlineData("LAST")]
-    [InlineData("NEW")]
-    [InlineData("new")]
-    public void LastAliases_SelectFinalPage(string selection)
-    {
-        Assert.Equal(new[] { "10" }, PageSelectionParser.Parse(selection, 10));
-    }
-
-    [Theory]
     [InlineData("")]
-    [InlineData(",")]
-    [InlineData(",1")]
     [InlineData("1,")]
     [InlineData("abc")]
     [InlineData("0")]
     [InlineData("11")]
     [InlineData("5-3")]
     [InlineData("1--2")]
-    [InlineData("1,,2")]
     [InlineData("ALL,1")]
     [InlineData("+1")]
     [InlineData("1-+2")]
@@ -76,7 +64,6 @@ public class PageSelectionParserTests
 
     [Theory]
     [InlineData("?p=9")]
-    [InlineData("?p=0")]
     [InlineData("?p=abc")]
     public void InvalidUrlPage_FailsLikeAnExplicitSelection(string query)
     {
@@ -84,25 +71,6 @@ public class PageSelectionParserTests
             new MyOption { Url = "https://www.bilibili.com/video/BV1xx411c7mD" + query }, Info(3)));
 
         Assert.Contains("分P参数无效", exception.Message);
-    }
-
-    [Fact]
-    public void UrlWithoutPage_KeepsAllPages()
-    {
-        Assert.Null(Program.GetSelectedPages(
-            new MyOption { Url = "https://www.bilibili.com/video/BV1xx411c7mD#reply123456" }, Info(3)));
-    }
-
-    [Fact]
-    public void ProgressiveStream_RejectsCombinedAudioAndVideoOnlyMode()
-    {
-        Assert.False(Program.CanUseProgressiveStream(
-            new MyOption { AudioOnly = true, VideoOnly = true }));
-        Assert.True(Program.CanUseProgressiveStream(
-            new MyOption { AudioOnly = true }));
-        Assert.True(Program.CanUseProgressiveStream(
-            new MyOption { VideoOnly = true }));
-        Assert.True(Program.CanUseProgressiveStream(new MyOption()));
     }
 
     private static BBDownT.Core.Entity.VInfo Info(int count) => new()

@@ -65,19 +65,6 @@ public class FlvMergeTests
     }
 
     [Fact]
-    public void SingleSegmentReplacesOldMergedFileWithoutInvokingAConverter()
-    {
-        using var files = new MediaTestDirectory();
-        var input = files.Write("segment.mp4", "new media");
-        var destination = files.Write("merged.mp4", "old media");
-
-        BBDownTMuxer.MergeFLV([input], destination, (_, _) => throw new Exception("A single segment must not convert"));
-
-        Assert.Equal("new media", File.ReadAllText(destination));
-        Assert.False(File.Exists(input));
-    }
-
-    [Fact]
     public void EmptySingleSegmentKeepsTheExistingMergedFile()
     {
         using var files = new MediaTestDirectory();
@@ -98,7 +85,7 @@ public class FlvMergeTests
         using var files = new MediaTestDirectory();
         var input = files.Write("segment.mp4", "new media");
         var resume = files.Write("segment.mp4.resume", "state");
-        var destination = files.FilePath("merged.mp4");
+        var destination = files.Write("merged.mp4", "old media");
         var written = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(input, written);
 

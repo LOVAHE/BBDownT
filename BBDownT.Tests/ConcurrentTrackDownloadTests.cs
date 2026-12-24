@@ -4,8 +4,10 @@ namespace BBDownT.Tests;
 
 public class ConcurrentTrackDownloadTests
 {
-    [Fact]
-    public async Task VideoAndAudio_RunAtTheSameTime()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task VideoAndAudio_RunAtTheSameTime(bool useAria2c)
     {
         var bothStarted = new TaskCompletionSource();
         var started = 0;
@@ -15,7 +17,7 @@ public class ConcurrentTrackDownloadTests
             await bothStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), config.CancellationToken);
         };
 
-        await Program.DownloadTracksAsync([track, track], new DownloadConfig { MultiThread = true });
+        await Program.DownloadTracksAsync([track, track], new DownloadConfig { UseAria2c = useAria2c, MultiThread = true });
 
         Assert.Equal(2, started);
     }
@@ -39,22 +41,6 @@ public class ConcurrentTrackDownloadTests
             new DownloadConfig { UseAria2c = useAria2c, MultiThread = multiThread });
 
         Assert.Equal(1, maxActive);
-    }
-
-    [Fact]
-    public async Task Aria2c_AlsoRunsVideoAndAudioTogether()
-    {
-        var bothStarted = new TaskCompletionSource();
-        var started = 0;
-        Func<DownloadConfig, Task> track = async config =>
-        {
-            if (Interlocked.Increment(ref started) == 2) bothStarted.SetResult();
-            await bothStarted.Task.WaitAsync(TimeSpan.FromSeconds(5), config.CancellationToken);
-        };
-
-        await Program.DownloadTracksAsync([track, track], new DownloadConfig { UseAria2c = true, MultiThread = true });
-
-        Assert.Equal(2, started);
     }
 
     [Fact]

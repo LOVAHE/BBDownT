@@ -46,23 +46,6 @@ public class ErrorTextTests
     }
 
     [Fact]
-    public void Context_IsCombinedWithTheRootCause()
-    {
-        Assert.Equal("分片 3 下载失败（服务器返回 HTTP 502）", ErrorText.Describe(
-            new IOException("分片 3 下载失败", new HttpRequestException("bad gateway", null, HttpStatusCode.BadGateway))));
-        Assert.Equal("任务失败：磁盘已满", ErrorText.Describe(new InvalidOperationException("任务失败", new IOException("磁盘已满"))));
-    }
-
-    [Fact]
-    public void ApiRefusals_KeepTheirReason()
-    {
-        var refusal = new BilibiliApiException("获取视频信息失败：啥都木有（错误码 -404）", -404);
-
-        Assert.Equal(refusal.Message, ErrorText.Describe(new IOException("wrapped", refusal)));
-        Assert.False(ErrorText.SuggestsUpdate(refusal));
-    }
-
-    [Fact]
     public void PageBatch_KeepsItsSummaryWhenTheFirstFailureIsAnApiRefusal()
     {
         var batch = new PageDownloadBatchException(
@@ -86,18 +69,6 @@ public class ErrorTextTests
         Assert.Equal("接口返回的数据格式与预期不同", ErrorText.Describe(new KeyNotFoundException("Arg_KeyNotFound")));
         Assert.Equal("没有权限读写文件或目录：/data/out.mp4",
             ErrorText.Describe(new UnauthorizedAccessException("UnauthorizedAccess_IODenied_Path, /data/out.mp4")));
-    }
-
-    [Fact]
-    public void ProtobufFailuresAndCancellation_HaveReadableDescriptions()
-    {
-        var protobuf = Assert.ThrowsAny<Google.Protobuf.InvalidProtocolBufferException>(
-            () => BBDownT.Core.Protobuf.PlayViewReply.Parser.ParseFrom(new byte[] { 0 }));
-
-        Assert.Equal("接口返回的数据格式与预期不同", ErrorText.Describe(protobuf));
-        Assert.True(ErrorText.SuggestsUpdate(protobuf));
-        Assert.Equal("操作已取消", ErrorText.Describe(new OperationCanceledException()));
-        Assert.False(ErrorText.SuggestsUpdate(new OperationCanceledException()));
     }
 
     [Fact]

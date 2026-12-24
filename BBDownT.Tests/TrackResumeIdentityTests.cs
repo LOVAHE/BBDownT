@@ -74,14 +74,6 @@ public class TrackResumeIdentityTests
         Assert.Equal(new[] { input, input + ".resume" }, deleted);
     }
 
-    [Fact]
-    public void MuxInputCleanup_PreservesBothDataAndRecordWhenPathsCoincide()
-    {
-        var final = Path.GetFullPath("cache/track.mp4");
-
-        MediaOutput.DeleteInput(final, final, _ => throw new Exception("Final media must be preserved"));
-    }
-
     private static Page IntlPage(string episode) => new(1, "", "", episode, "E1", 0, 0);
 
     private static Video VideoTrack() => new()

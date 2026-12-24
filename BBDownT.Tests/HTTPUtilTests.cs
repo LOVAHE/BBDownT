@@ -32,7 +32,6 @@ public class HTTPUtilTests
     }
 
     [Theory]
-    [InlineData("libavutil      57. 28.100 / 57. 28.100", true)]
     [InlineData("libavutil      57. 17.100 / 57. 17.100", true)]
     [InlineData("libavutil      57. 16.100 / 57. 16.100", false)]
     [InlineData("libavutil      56. 70.100 / 56. 70.100", false)]

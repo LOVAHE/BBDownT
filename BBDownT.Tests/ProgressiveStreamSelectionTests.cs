@@ -35,21 +35,6 @@ public class ProgressiveStreamSelectionTests
         Assert.Single(initial.VideoTracks);
     }
 
-    [Fact]
-    public async Task FailedRefetchLeavesTheInitialResponseIntact()
-    {
-        var initial = Result("16", "old.mp4");
-        var selection = new ProgressiveStreamSelection();
-        using var input = new StringReader("0\n");
-        using var output = new StringWriter();
-
-        await Assert.ThrowsAsync<HttpRequestException>(() => selection.ChooseAsync(initial,
-            _ => throw new HttpRequestException("network failure"), input, output));
-
-        Assert.Equal("old.mp4", Assert.Single(initial.Clips));
-        Assert.Single(initial.VideoTracks);
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

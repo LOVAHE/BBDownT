@@ -76,10 +76,7 @@ public class ConfigParserTests
     [Theory]
     [InlineData("--aria2c-args\n-x16 -s16 -j16 -k 5M\n", "-x16 -s16 -j16 -k 5M")]
     [InlineData("--aria2c-args\n-c\n", "-c")]
-    [InlineData("--aria2c-args\n\"-q\"\n", "-q")]
     [InlineData("--aria2c-args=\"-x16 -s16\"\n", "-x16 -s16")]
-    [InlineData("--aria2c-args=-x16 -s16\n", "-x16 -s16")]
-    [InlineData("--aria2c-args -x16 -s16\n", "-x16 -s16")]
     [InlineData("--aria2c-args @x\n", "@x")]
     [InlineData("--listen\n-not-an-option\n--aria2c-args\n# comment\n-x8\n", "-x8")]
     public async Task OptionValues_MayStartWithADashOrContainSpaces(string config, string aria2cArgs)

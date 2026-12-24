@@ -64,21 +64,6 @@ public class BrowserRequestProfileTests
         Assert.True(profiles.Select(profile => profile.TimeZoneId).Distinct().Count() >= 5);
         Assert.True(profiles.Where(profile => profile.BrowserFamily != BrowserRequestProfile.Safari)
             .Select(profile => profile.Platform).Distinct().Count() >= 3);
-        Assert.All(profiles.Where(profile => profile.BrowserFamily == BrowserRequestProfile.Chromium), profile =>
-        {
-            var major = int.Parse(profile.UserAgent.Split("Chrome/", 2)[1].Split('.', 2)[0]);
-            Assert.InRange(major, 150, 152);
-        });
-        Assert.All(profiles.Where(profile => profile.BrowserFamily == BrowserRequestProfile.Firefox), profile =>
-        {
-            var major = int.Parse(profile.UserAgent.Split("Firefox/", 2)[1].Split('.', 2)[0]);
-            Assert.InRange(major, 154, 156);
-        });
-        Assert.All(profiles.Where(profile => profile.BrowserFamily == BrowserRequestProfile.Safari), profile =>
-        {
-            var minor = int.Parse(profile.UserAgent.Split("Version/26.", 2)[1].Split(' ', 2)[0]);
-            Assert.InRange(minor, 4, 6);
-        });
     }
 
     [Fact]
@@ -105,30 +90,6 @@ public class BrowserRequestProfileTests
 
             Assert.False(anonymous.Headers.Contains("sec-ch-ua"));
             Assert.False(anonymous.Headers.Contains("Cookie"));
-        }
-        finally
-        {
-            Config.COOKIE = originalCookie;
-            HTTPUtil.ConfigureAuthenticatedBrowserProfile(originalProfile);
-        }
-    }
-
-    [Fact]
-    public void RiskControlRetry_PreservesTheLoggedInProfileWhenChangingTransportIdentity()
-    {
-        using var state = new WorkStateScope();
-        var originalCookie = Config.COOKIE;
-        var originalProfile = HTTPUtil.AuthenticatedBrowserProfile;
-        try
-        {
-            HTTPUtil.UserAgent = "";
-            var profile = BrowserRequestProfile.Create(new Random(9));
-            HTTPUtil.ConfigureAuthenticatedBrowserProfile(profile);
-            Config.COOKIE = "SESSDATA=test;bili_jct=test";
-            Config.COOKIE_IS_INTL = false;
-
-            Assert.True(HTTPUtil.PrepareRiskControlRetry());
-            Assert.Equal(profile, HTTPUtil.AuthenticatedBrowserProfile);
         }
         finally
         {

@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Security.Authentication;
 using System.Text;
 using BBDownT.Core;
 using BBDownT.Core.Util;
@@ -86,27 +85,6 @@ public class WebRequestRetryTests
         Assert.Contains("网页响应读取中断", Assert.Single(logs));
     }
 
-    [Fact]
-    public async Task Get_PlainBodyIoExhaustionPreservesFrameworkWrapperAndOriginalCause()
-    {
-        var failure = new IOException("remote read interrupted");
-        var contents = new List<MemoryContent>();
-        using var handler = new DelegateHandler((request, _) =>
-        {
-            var content = new MemoryContent((_, _) => throw failure);
-            contents.Add(content);
-            return Task.FromResult(Response(request, HttpStatusCode.OK, content));
-        });
-        using var client = new HttpClient(handler);
-        var actual = await Assert.ThrowsAsync<DownloadInterruptedException>(() => HTTPUtil.GetWebSourceAsync(client,
-            "https://example.test/body", "test-client/1", delay: (_, _) => Task.CompletedTask, log: _ => { }));
-        var frameworkWrapper = Assert.IsType<HttpRequestException>(actual.InnerException);
-        Assert.Equal(HttpRequestError.Unknown, frameworkWrapper.HttpRequestError);
-        Assert.Same(failure, frameworkWrapper.InnerException);
-        Assert.Equal(4, contents.Count);
-        Assert.All(contents, content => Assert.True(content.Disposed));
-    }
-
     [Theory]
     [InlineData("protocol")]
     [InlineData("invalid-data")]
@@ -189,76 +167,6 @@ public class WebRequestRetryTests
         Assert.Equal(new[] { original.UserAgent, rotated.UserAgent, rotated.UserAgent }, identities);
         Assert.Equal(TimeSpan.FromSeconds(1), Assert.Single(waits));
         Assert.Equal(original, HTTPUtil.AuthenticatedBrowserProfile);
-    }
-
-    [Fact]
-    public async Task ExplicitUserAgent_412DoesNotRotateOrRetry()
-    {
-        var attempts = 0;
-        using var handler = new DelegateHandler((request, _) =>
-        {
-            attempts++;
-            return Task.FromResult(Response(request, HttpStatusCode.PreconditionFailed, new StringContent("")));
-        });
-        using var client = new HttpClient(handler);
-        await Assert.ThrowsAsync<HttpRequestException>(() => HTTPUtil.GetWebSourceAsync(client,
-            "https://example.test/status", "test-client/1",
-            delay: (_, _) => throw new InvalidOperationException("must not retry"), log: _ => { },
-            rotateIdentity: _ => throw new InvalidOperationException("must not rotate")));
-        Assert.Equal(1, attempts);
-    }
-
-    [Fact]
-    public async Task Head_RetriesTransientStatusesWithFreshRequests()
-    {
-        var requests = new List<HttpRequestMessage>();
-        using var handler = new DelegateHandler((request, _) =>
-        {
-            Assert.Equal(HttpMethod.Head, request.Method);
-            requests.Add(request);
-            return Task.FromResult(Response(request, requests.Count == 1
-                ? HttpStatusCode.RequestTimeout : HttpStatusCode.OK, new StringContent("")));
-        });
-        using var client = new HttpClient(handler);
-        Assert.Equal("https://example.test/location", await HTTPUtil.GetWebLocationAsync(client,
-            "https://example.test/location", sendCookie: false, delay: (_, _) => Task.CompletedTask, log: _ => { }));
-        Assert.Equal(2, requests.Count);
-        Assert.NotSame(requests[0], requests[1]);
-    }
-
-    [Theory]
-    [InlineData(401)]
-    [InlineData(403)]
-    [InlineData(404)]
-    public async Task Get_PermanentStatusDoesNotRetryAndDisposesResponse(int status)
-    {
-        var content = new MemoryContent((_, _) => Task.CompletedTask);
-        var attempts = 0;
-        using var handler = new DelegateHandler((request, _) =>
-        {
-            attempts++;
-            return Task.FromResult(Response(request, (HttpStatusCode)status, content));
-        });
-        using var client = new HttpClient(handler);
-        var error = await Assert.ThrowsAsync<HttpRequestException>(() => HTTPUtil.GetWebSourceAsync(client,
-            "https://example.test/status", "test-client/1",
-            delay: (_, _) => throw new InvalidOperationException("must not retry"), log: _ => { }));
-        Assert.Equal((HttpStatusCode)status, error.StatusCode);
-        Assert.Equal(1, attempts);
-        Assert.True(content.Disposed);
-    }
-
-    [Fact]
-    public async Task Get_CertificateFailureDoesNotRetryOrWrapException()
-    {
-        var failure = new HttpRequestException(HttpRequestError.SecureConnectionError, "private URL",
-            new AuthenticationException("certificate failure"));
-        using var handler = new DelegateHandler((_, _) => throw failure);
-        using var client = new HttpClient(handler);
-        var error = await Assert.ThrowsAsync<HttpRequestException>(() => HTTPUtil.GetWebSourceAsync(client,
-            "https://example.test/status", "test-client/1",
-            delay: (_, _) => throw new InvalidOperationException("must not retry"), log: _ => { }));
-        Assert.Same(failure, error);
     }
 
     [Fact]

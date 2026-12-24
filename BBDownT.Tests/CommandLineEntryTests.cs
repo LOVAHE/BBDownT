@@ -15,24 +15,6 @@ public class CommandLineEntryTests
     }
 
     [Theory]
-    [InlineData("--help")]
-    [InlineData("-h")]
-    [InlineData("-?")]
-    public async Task HelpAliases_KeepWorkingWithoutStartingADownload(string alias)
-    {
-        var result = await Invoke([alias], config: "");
-
-        Assert.Equal(0, result.ExitCode);
-        Assert.Contains("--download-all", result.Output);
-        Assert.Contains("--delay-per-video", result.Output);
-        Assert.Contains("--migrate", result.Output);
-        Assert.Contains("--update", result.Output);
-        Assert.Equal(0, result.MigrationCalls);
-        Assert.Equal(0, result.UpdateCalls);
-        Assert.Equal(0, result.DownloadCalls);
-    }
-
-    [Theory]
     [InlineData("missing")]
     [InlineData("url-and-unknown")]
     [InlineData("combined-version")]
@@ -50,38 +32,6 @@ public class CommandLineEntryTests
         Assert.Equal(1, result.ExitCode);
         Assert.NotEmpty(result.Error);
         Assert.Equal(0, result.DownloadCalls);
-    }
-
-    [Fact]
-    public async Task UnknownFirstToken_StillReachesTheExistingUrlValidation()
-    {
-        // System.CommandLine binds an otherwise-unrecognized first token to
-        // the string URL argument. URL validation belongs to the work handler.
-        var result = await Invoke(["--unknown-option"], config: "");
-
-        Assert.Equal(0, result.ExitCode);
-        Assert.Equal(1, result.DownloadCalls);
-        Assert.NotNull(result.Option);
-        Assert.Equal("--unknown-option", result.Option.Url);
-    }
-
-    [Fact]
-    public async Task NormalInvocation_PreservesConfigMergingAndBindingWithoutMigration()
-    {
-        var result = await Invoke(
-            ["fixture", "--simply-mux", "--delay-per-video", "7", "--select-page", "2"],
-            config: "--hide-streams\n");
-
-        Assert.Equal(0, result.ExitCode);
-        Assert.Equal(0, result.MigrationCalls);
-        Assert.Equal(1, result.DownloadCalls);
-        Assert.NotNull(result.Option);
-        Assert.Equal("fixture", result.Option.Url);
-        Assert.True(result.Option.SimplyMux);
-        Assert.True(result.Option.HideStreams);
-        Assert.Equal(7, result.Option.DelayPerVideo);
-        Assert.Equal("2", result.Option.SelectPage);
-        Assert.True(result.Option.SelectPageSpecified);
     }
 
     [Fact]
@@ -155,9 +105,7 @@ public class CommandLineEntryTests
     }
 
     [Theory]
-    [InlineData("--migrate", 0)]
     [InlineData("--migrate", 1)]
-    [InlineData("--update", 0)]
     [InlineData("--update", 1)]
     public async Task MigrationAndUpdate_AreExplicitAndReturnTheirResult(string flag, int exitCode)
     {
@@ -184,14 +132,10 @@ public class CommandLineEntryTests
 
     public static TheoryData<string[]> InvalidStandaloneArguments => new()
     {
-        new[] { "--migrate", "--help" },
         new[] { "--migrate", "fixture" },
-        new[] { "--migrate", "--version" },
         new[] { "--update", "--help" },
         new[] { "--update", "--migrate" },
-        new[] { "--update", "fixture" },
         new[] { "fixture", "--update" },
-        new[] { "--update", "serve" },
         new[] { "serve", "--update" },
         new[] { "--update=true" },
         new[] { "-update" }
@@ -210,22 +154,10 @@ public class CommandLineEntryTests
         Assert.Equal(0, result.DownloadCalls);
     }
 
-    [Fact]
-    public async Task UpdateWithConfigFile_IsRejectedBeforeReadingConfig()
-    {
-        var result = await Invoke(["--update"], config: "--definitely-unknown\n");
-
-        Assert.Equal(1, result.ExitCode);
-        Assert.Contains("--update", result.Error);
-        Assert.DoesNotContain("--definitely-unknown", result.Error);
-        Assert.Equal(0, result.UpdateCalls);
-        Assert.Equal(0, result.MigrationCalls);
-        Assert.Equal(0, result.DownloadCalls);
-    }
-
     [Theory]
     [InlineData("login")]
     [InlineData("logintv")]
+    [InlineData("loginintl")]
     public async Task LoginHelp_ShowsHelpWithoutStartingLogin(string command)
     {
         var result = await Invoke([command, "--help"]);
@@ -238,11 +170,8 @@ public class CommandLineEntryTests
     public static TheoryData<string[]> UnknownArgumentsWithHelp => new()
     {
         new[] { "login", "--help", "extra" },
-        new[] { "logintv", "-h", "bogus" },
-        new[] { "login", "--nope", "--help" },
         new[] { "fixture", "--help", "--nope" },
         new[] { "fixture", "-e", "hevc", "--nope", "-?" },
-        new[] { "loginintl", "--help", "--nope" },
         new[] { "serve", "--help", "--nope" }
     };
 

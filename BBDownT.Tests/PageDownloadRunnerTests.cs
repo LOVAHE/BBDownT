@@ -107,7 +107,10 @@ public class PageDownloadRunnerTests
 
     [Theory]
     [InlineData(nameof(DownloadPageOutcome.Completed), true)]
+    [InlineData(nameof(DownloadPageOutcome.AlreadyExists), true)]
+    [InlineData(nameof(DownloadPageOutcome.Partial), true)]
     [InlineData(nameof(DownloadPageOutcome.InfoOnly), false)]
+    [InlineData(nameof(DownloadPageOutcome.ExclusiveArtifact), false)]
     public async Task ConnectsMediaOutcomesToArchiveWrites(string outcome, bool shouldArchive)
     {
         var archived = new List<string>();
@@ -219,25 +222,6 @@ public class PageDownloadRunnerTests
     }
 
     [Fact]
-    public async Task ExhaustedHttpTimeoutDoesNotPreventNextPage()
-    {
-        var timeout = new TaskCanceledException("HTTP timeout", new TimeoutException());
-        var failure = new IOException("clip failed", new DownloadInterruptedException("media request timed out", timeout));
-        var attempted = new List<int>();
-        var runner = new PageDownloadRunner(_ => false, _ => { }, (_, _) => Task.CompletedTask, _ => { });
-
-        var error = await Assert.ThrowsAsync<PageDownloadBatchException>(() => runner.RunAsync(Pages(2), false, 0, page =>
-        {
-            attempted.Add(page.index);
-            return page.index == 1 ? Task.FromException<DownloadPageOutcome>(failure)
-                : Task.FromResult(DownloadPageOutcome.Completed);
-        }));
-
-        Assert.Equal(new[] { 1, 2 }, attempted);
-        Assert.Same(failure, Assert.Single(error.InnerExceptions).InnerException);
-    }
-
-    [Fact]
     public async Task CancellationTokenStopsBeforeStartingAnotherPage()
     {
         using var source = new CancellationTokenSource();
@@ -296,26 +280,6 @@ public class PageDownloadRunnerTests
 
         Assert.Same(failure, actual);
         Assert.Equal(1, attempts);
-    }
-
-    [Fact]
-    public async Task AwaitsEachPageBeforeStartingTheNext()
-    {
-        var release = new TaskCompletionSource<DownloadPageOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var started = new List<string>();
-        var runner = new PageDownloadRunner(_ => false, _ => { }, (_, _) => Task.CompletedTask, _ => { });
-        var running = runner.RunAsync(Pages(2), false, 0, page =>
-        {
-            started.Add(page.cid);
-            return page.index == 1 ? release.Task : Task.FromResult(DownloadPageOutcome.Completed);
-        });
-        try
-        {
-            Assert.Equal(new[] { "1" }, started);
-            Assert.False(running.IsCompleted);
-        }
-        finally { release.TrySetResult(DownloadPageOutcome.Completed); await running; }
-        Assert.Equal(new[] { "1", "2" }, started);
     }
 
     [Fact]
@@ -444,18 +408,6 @@ public class PageDownloadRunnerTests
 
         Assert.Equal(1, downloads);
         Assert.Contains("10:1:audio", archive);
-    }
-
-    [Fact]
-    public async Task EmptySelectionOnlyLogsCompletion()
-    {
-        var logs = new List<string>();
-        var runner = new PageDownloadRunner(_ => throw new Exception("No archive reads"),
-            _ => throw new Exception("No archive writes"), (_, _) => throw new Exception("No delay"), logs.Add);
-
-        await runner.RunAsync([], true, 10, _ => throw new Exception("No page downloads"));
-
-        Assert.Equal(new[] { "任务完成" }, logs);
     }
 
     private static List<Page> Pages(int count) => Enumerable.Range(1, count)

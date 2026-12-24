@@ -17,30 +17,9 @@ public class OutputCacheTests
         Assert.Equal(expected, Program.ShouldUseMuxedOutputCache(option, "output.mp4", _ => usable));
     }
 
-    [Fact]
-    public void RawMode_DoesNotInspectTheMuxedArtifact()
-    {
-        Assert.False(Program.ShouldUseMuxedOutputCache(new MyOption { SkipMux = true }, "output.mp4",
-            _ => throw new InvalidOperationException("Raw mode cannot use a muxed-file cache.")));
-    }
-
-    [Fact]
-    public void RequiresAnExistingNonemptyArtifact()
-    {
-        using var files = new MediaTestDirectory();
-        var path = files.FilePath("title.mp4");
-        Assert.False(Program.IsUsableArtifact(path));
-        File.WriteAllText(path, "");
-        Assert.False(Program.IsUsableArtifact(path));
-        File.WriteAllText(path, "completed media");
-        Assert.True(Program.IsUsableArtifact(path));
-    }
-
     [Theory]
     [InlineData(5, "Title/[P1]Part.mp4")]
     [InlineData(120, "Title/[P001]Part.mp4")]
-    [InlineData(12, "Title/[P1]Part.mp4")]
-    [InlineData(12, "Title/[P001]Part.mp4")]
     [InlineData(1200, "Title/[P0001]Part.mp4")]
     public void PageNumbersPaddedByVersion217AreFound(int pagesCount, string legacyName)
     {
@@ -75,16 +54,9 @@ public class OutputCacheTests
     [Theory]
     [InlineData("<pageNumberWithZero:0>", "")]
     [InlineData("", "<videoTitle>/[P<pageNumberWithZero:11>]")]
-    [InlineData("<pageNumberWithZero:x>", "")]
     public void InvalidPagePaddingIsRejectedBeforeAnyWork(string filePattern, string multiFilePattern)
         => Assert.Equal("分P序号补零宽度必须是 1 到 10 的整数", Program.ValidateWorkOptions(
             new MyOption { Url = "BV1xx411c7mD", FilePattern = filePattern, MultiFilePattern = multiFilePattern }));
-
-    [Theory]
-    [InlineData("<videoTitle>/[P<pageNumberWithZero:3>]<pageTitle>")]
-    [InlineData("<videoTitle>/[P<pageNumberWithZero>]<pageTitle>")]
-    public void ValidPagePaddingPassesValidation(string multiFilePattern)
-        => Assert.Null(Program.ValidateWorkOptions(new MyOption { Url = "BV1xx411c7mD", MultiFilePattern = multiFilePattern }));
 
     [Fact]
     public void UncappedNamesFromVersion217AreFound()

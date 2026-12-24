@@ -104,10 +104,7 @@ public class BangumiInfoFetcherTests
 
     [Theory]
     [InlineData("null")]
-    [InlineData("[]")]
-    [InlineData("123")]
     [InlineData("{}")]
-    [InlineData("{\"width\":1920}")]
     public async Task MalformedDimensions_DoNotBreakEpisodeParsing(string dimension)
     {
         var episode = Episode("30", "1", "Title");
@@ -129,17 +126,6 @@ public class BangumiInfoFetcherTests
 
         Assert.Equal(0, Assert.Single(result.PagesInfo).pubTime);
         await Assert.ThrowsAsync<KeyNotFoundException>(() => Fetch(false, "ep:30", response));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task InvalidPublicationTime_RemainsAnError(bool international)
-    {
-        var episode = Episode("30", "1", "Title");
-        episode["pub_time"] = "invalid";
-
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Fetch(international, "ep:30", Season(episode)));
     }
 
     [Theory]

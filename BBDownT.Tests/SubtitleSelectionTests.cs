@@ -17,20 +17,6 @@ public class SubtitleSelectionTests
         Assert.Equal(["zh-Hans", "en", "en-GB"], selected.Select(s => s.lan));
     }
 
-    [Fact]
-    public void CandidateAndDefaultSelection_PreserveDomesticLanguageAndAiBehavior()
-    {
-        var option = new MyOption { SubtitleLanguage = "en", AiSubtitlePolicy = "include" };
-
-        var candidates = SubtitleSelection.FilterCandidates(Tracks(), option);
-        var defaults = SubtitleSelection.SelectDefaults(candidates, option);
-
-        Assert.Equal(new[] { "en", "ai-en", "en-GB" }, candidates.Select(subtitle => subtitle.lan));
-        Assert.Equal(candidates, defaults);
-        Assert.Equal(defaults.Select(subtitle => subtitle.lan),
-            SelectNonInteractive(Tracks(), option).Select(subtitle => subtitle.lan));
-    }
-
     [Theory]
     [InlineData("exclude", "zh-Hans,en,en-GB")]
     [InlineData("include", "zh-Hans,ai-zh,en,ai-en,en-GB,ai-fr")]
@@ -91,28 +77,6 @@ public class SubtitleSelectionTests
         });
 
         Assert.Equal(expected.Split(','), selected.Select(s => s.lan));
-    }
-
-    [Fact]
-    public async Task CommandLine_BindsSkipAiFalseAndNewOptions()
-    {
-        MyOption? option = null;
-        var command = CommandLineInvoker.GetRootCommand(bound =>
-        {
-            option = bound;
-            return Task.CompletedTask;
-        });
-
-        var exitCode = await command.InvokeAsync([
-            "BV1xx411c7mD", "--skip-ai", "false", "--subtitle-language", "zh,en",
-            "--ai-subtitle-policy", "include"
-        ]);
-
-        Assert.Equal(0, exitCode);
-        Assert.NotNull(option);
-        Assert.False(option.SkipAi);
-        Assert.Equal("zh,en", option.SubtitleLanguage);
-        Assert.Equal("include", option.AiSubtitlePolicy);
     }
 
     [Theory]

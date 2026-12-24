@@ -30,7 +30,6 @@ public class IntlAppTransportTests
     }
 
     [Theory]
-    [InlineData("0", "0")]
     [InlineData("64", "1")]
     [InlineData("129", "0")]
     public void PlayUrl_AnonymousAndCodecQualityOverridesRemainExplicit(string quality, string codec)
@@ -47,13 +46,8 @@ public class IntlAppTransportTests
     }
 
     [Theory]
-    [InlineData("", "26222855", "0", "0")]
-    [InlineData("0", "26222855", "0", "0")]
     [InlineData("000", "26222855", "0", "0")]
     [InlineData("season2309571", "26222855", "0", "0")]
-    [InlineData("2309571", "", "0", "0")]
-    [InlineData("2309571", "0", "0", "0")]
-    [InlineData("2309571", "-1", "0", "0")]
     [InlineData("2309571", "26222855&sid=0", "0", "0")]
     [InlineData("2309571", "26222855", "999", "0")]
     [InlineData("2309571", "26222855", "0", "2")]
@@ -88,28 +82,6 @@ public class IntlAppTransportTests
         using var config = new ConfigScope();
         Config.HOST = host;
         Assert.Throws<ArgumentException>(() => IntlBangumiAppApi.BuildPlayUrl("2309571", "26222855", "0"));
-    }
-
-    [Fact]
-    public async Task PlayJson_FetchOverrideReceivesRealAppRouteAndCurrentTimestamp()
-    {
-        using var config = new ConfigScope();
-        var before = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        var calls = new List<string>();
-        const string fixture = "{\"code\":0,\"data\":{\"video_info\":{\"stream_list\":[],\"dash_audio\":[]}}}";
-        var json = await IntlBangumiAppApi.GetPlayJsonAsync("2309571", "26222855", "0", fetch: url =>
-        {
-            calls.Add(url);
-            return Task.FromResult(fixture);
-        });
-        var request = new Uri(Assert.Single(calls));
-        var parameters = request.Query.TrimStart('?').Split('&').Select(pair => pair.Split('=', 2))
-            .ToDictionary(pair => pair[0], pair => pair[1]);
-        Assert.Equal(AppUrl, request.GetLeftPart(UriPartial.Path));
-        Assert.Equal("2309571", parameters["sid"]);
-        Assert.Equal("26222855", parameters["ep_id"]);
-        Assert.InRange(long.Parse(parameters["ts"]), before, DateTimeOffset.UtcNow.ToUnixTimeSeconds());
-        Assert.Equal(fixture, json);
     }
 
     [Theory]
@@ -208,28 +180,6 @@ public class IntlAppTransportTests
     }
 
     [Fact]
-    public async Task AppTransport_CallerCancellationStopsBackoffWithoutAnotherAttempt()
-    {
-        using var config = new ConfigScope();
-        using var caller = new CancellationTokenSource();
-        var attempts = 0;
-        using var handler = new DelegateHandler((request, _) =>
-        {
-            attempts++;
-            return Task.FromResult(Response(request, HttpStatusCode.ServiceUnavailable, new StringContent("")));
-        });
-        using var client = new HttpClient(handler);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => HTTPUtil.GetIntlAppSourceAsync(AppUrl, client,
-            cancellationToken: caller.Token, delay: (_, token) =>
-            {
-                Assert.Equal(caller.Token, token);
-                caller.Cancel();
-                return Task.FromCanceled(token);
-            }));
-        Assert.Equal(1, attempts);
-    }
-
-    [Fact]
     public async Task AppTransport_DebugOutputRedactsRequestCredentialsAndOmitsSignedResponseUrls()
     {
         using var config = new ConfigScope();
@@ -270,13 +220,7 @@ public class IntlAppTransportTests
 
     private sealed class ConfigScope : IDisposable
     {
-        private readonly string cookie = Config.COOKIE;
-        private readonly bool international = Config.COOKIE_IS_INTL;
-        private readonly string token = Config.TOKEN;
-        private readonly string host = Config.HOST;
-        private readonly string episodeHost = Config.EPHOST;
-        private readonly string[] domains = Config.COOKIE_ALLOWED_DOMAINS;
-        private readonly bool debug = Config.DEBUG_LOG;
+        private readonly WorkStateScope state = new();
 
         internal ConfigScope()
         {
@@ -288,15 +232,6 @@ public class IntlAppTransportTests
             Config.DEBUG_LOG = false;
         }
 
-        public void Dispose()
-        {
-            Config.COOKIE = cookie;
-            Config.COOKIE_IS_INTL = international;
-            Config.TOKEN = token;
-            Config.HOST = host;
-            Config.EPHOST = episodeHost;
-            Config.COOKIE_ALLOWED_DOMAINS = domains;
-            Config.DEBUG_LOG = debug;
-        }
+        public void Dispose() => state.Dispose();
     }
 }

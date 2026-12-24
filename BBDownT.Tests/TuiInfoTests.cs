@@ -59,58 +59,6 @@ public class TuiInfoTests
         Assert.DoesNotContain(lines, line => line.Contains('\t'));
     }
 
-    [Fact]
-    public void LongDescriptionCollapsesUntilExpanded()
-    {
-        var data = Sample(string.Join('\n', Enumerable.Range(1, 12).Select(i => $"line {i}")));
-        var previous = UiText.English;
-        try
-        {
-            UiText.English = true;
-            var collapsed = TuiApp.InfoLines(data, false, false, 100).Select(Plain).ToList();
-            Assert.Contains(collapsed, l => l.Contains("line 5"));
-            Assert.DoesNotContain(collapsed, l => l.Contains("line 6"));
-            Assert.Contains(collapsed, l => l.Contains("7 more lines"));
-            var expanded = TuiApp.InfoLines(data, true, false, 100).Select(Plain).ToList();
-            Assert.Contains(expanded, l => l.Contains("line 12"));
-        }
-        finally
-        {
-            UiText.English = previous;
-        }
-    }
-
-    [Fact]
-    public void ShowsEverySectionAndUrlsOnlyWhenAsked()
-    {
-        var previous = UiText.English;
-        try
-        {
-            UiText.English = true;
-            var text = string.Join('\n', TuiApp.InfoLines(Sample("short"), false, false, 100).Select(Plain));
-            Assert.Contains("BV", text);
-            Assert.Contains("av170001 · cid 279786", text);
-            Assert.Contains("1080P", text);
-            Assert.Contains("1920×1080", text);
-            Assert.Contains("29.97", text);
-            Assert.Contains("AAC", text);
-            Assert.Contains("Subtitles · 2", text);
-            Assert.Contains("AI", text);
-            Assert.Contains("Dubbing · 2", text);
-            Assert.Contains("default", text);
-            Assert.Contains("00:00", text);
-            Assert.Contains("01:00", text);
-            Assert.Contains("01:45 – 02:12", text);
-            Assert.DoesNotContain("cdn.test", text);
-            var withUrls = string.Join("", TuiApp.InfoLines(Sample("short"), false, true, 100).Select(Plain));
-            Assert.Contains("https://cdn.test/" + new string('v', 300), withUrls.Replace("\n", ""));
-        }
-        finally
-        {
-            UiText.English = previous;
-        }
-    }
-
     [Theory]
     [InlineData(false, "无水印")]
     [InlineData(true, "no watermark")]

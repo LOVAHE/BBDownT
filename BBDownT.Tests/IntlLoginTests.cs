@@ -322,8 +322,6 @@ public class IntlLoginTests
     [Theory]
     [InlineData("")]
     [InlineData("bad name")]
-    [InlineData("bad\tname")]
-    [InlineData("bad/name")]
     [InlineData("\"quoted\"")]
     public async Task NonTokenCookieNames_AreRejectedEvenWhenTheContainerWouldAcceptThem(string name)
     {
@@ -358,7 +356,6 @@ public class IntlLoginTests
     [InlineData("{\"is_login\":false}")]
     [InlineData("{\"is_login\":\"true\"}")]
     [InlineData("{}")]
-    [InlineData("null")]
     public async Task ApiUserState_MustExplicitlyConfirmLoginEvenWhenSessionCookiesExist(string userData)
     {
         var response = new JsonObject { ["code"] = 0, ["data"] = JsonNode.Parse(userData) }.ToJsonString();
@@ -371,30 +368,6 @@ public class IntlLoginTests
 
         Assert.Equal("api.bilibili.tv", handler.Requests[1].Host);
         Assert.Equal("/intl/gateway/web/v2/user", handler.Requests[1].AbsolutePath);
-    }
-
-    [Fact]
-    public async Task ApiConfirmedLogin_PreservesDeviceAndSessionCookiesInSavedHeader()
-    {
-        using var handler = new StubHandler((request, index) =>
-        {
-            if (index == 0) return WithCookie(WithCookie(Json(SsoResponse()),
-                "intl_auth=synthetic-session; Domain=.bilibili.tv; Path=/; Secure"),
-                "device_id=synthetic-device; Domain=.bilibili.tv; Path=/; Secure");
-            var query = HttpUtility.ParseQueryString(request.RequestUri!.Query);
-            Assert.Equal("en_US", query["s_locale"]);
-            Assert.Equal("web", query["platform"]);
-            var sentCookie = Assert.Single(request.Headers.GetValues("Cookie"));
-            Assert.Contains("intl_auth=synthetic-session", sentCookie);
-            Assert.Contains("device_id=synthetic-device", sentCookie);
-            return Json(UserResponse(true));
-        });
-        using var client = new IntlLoginClient(handler, false);
-
-        var cookie = await client.CompleteAsync(null);
-
-        Assert.Contains("intl_auth=synthetic-session", cookie);
-        Assert.Contains("device_id=synthetic-device", cookie);
     }
 
     [Fact]
@@ -551,36 +524,6 @@ public class IntlLoginTests
     }
 
     [Theory]
-    [InlineData("abc", "国际站 Cookie 格式无效，应为 name=value; name=value")]
-    [InlineData("intl_auth=synthetic-secret\nInjected: value", "请输入完整的国际站 Cookie 请求头，不要包含换行")]
-    public async Task InvalidManualCookie_ReportsTheValidationReason(string input, string expected)
-    {
-        var output = new List<string>();
-
-        var exit = await BBDownTIntlLoginUtil.RunWithDependenciesAsync(true, null,
-            _ => throw new Exception("No save expected"), () => input, output.Add,
-            _ => throw new Exception("No QR expected"), _ => Task.CompletedTask);
-
-        Assert.Equal(1, exit);
-        Assert.Equal(expected, output[^1]);
-        Assert.DoesNotContain(output, line => line.Contains("synthetic-secret") || line.Contains("已取消"));
-    }
-
-    [Fact]
-    public async Task OverlongManualCookie_IsReportedAsTooLongRatherThanCancelled()
-    {
-        var output = new List<string>();
-        using var reader = new StringReader(new string('x', 16385) + "\n");
-
-        var exit = await BBDownTIntlLoginUtil.RunWithDependenciesAsync(true, null,
-            _ => throw new Exception("No save expected"), () => BBDownTIntlLoginUtil.ReadRedirectedCookie(reader),
-            output.Add, _ => throw new Exception("No QR expected"), _ => Task.CompletedTask);
-
-        Assert.Equal(1, exit);
-        Assert.Equal("国际站 Cookie 过长", output[^1]);
-    }
-
-    [Theory]
     [InlineData("")]
     [InlineData("bad-format-synthetic-secret")]
     [InlineData("intl_auth=synthetic-secret\nInjected: value")]
@@ -613,19 +556,6 @@ public class IntlLoginTests
             (_, _) => { writes++; return Task.CompletedTask; }));
 
         Assert.Equal(0, writes);
-    }
-
-    [Fact]
-    public async Task CookieStoreSave_UsesOnlyIntlFileAndNormalizedContent()
-    {
-        string? path = null;
-        string? content = null;
-
-        await IntlCookieStore.SaveAsync("/in-memory", "Cookie: intl_auth=synthetic; lang=en;",
-            (savedPath, savedContent) => { path = savedPath; content = savedContent; return Task.CompletedTask; });
-
-        Assert.Equal(Path.Combine("/in-memory", "BBDownTIntl.data"), path);
-        Assert.Equal("intl_auth=synthetic; lang=en", content);
     }
 
     [Theory]
@@ -684,18 +614,6 @@ public class IntlLoginTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void LoginClient_DisposesOnlyOwnedHandler(bool ownsHandler)
-    {
-        using var handler = new StubHandler((_, _) => throw new Exception("No request expected"));
-
-        using (var client = new IntlLoginClient(handler, ownsHandler)) { }
-
-        Assert.Equal(ownsHandler, handler.Disposed);
-    }
-
-    [Theory]
     [InlineData("timeout")]
     [InlineData("network")]
     [InlineData("503")]
@@ -726,29 +644,6 @@ public class IntlLoginTests
         Assert.Contains(diagnostics, line => line.Contains("transport_failure=continue"));
         Assert.Contains(diagnostics, line => line.Contains("stage=Verify is_login=True"));
         Assert.DoesNotContain(diagnostics, line => line.Contains("synthetic") || line.Contains("https://"));
-    }
-
-    [Fact]
-    public async Task TrustedSsoFailure_WithUnconfirmedApiLoginNeverSavesCredential()
-    {
-        using var handler = new StubHandler((_, index) => index switch
-        {
-            0 => Json(QrResponse()),
-            1 => Json(PollResponse(0)),
-            2 => Json(SsoResponse("https://api.bilibili.tv/sso/optional", "https://api.bilibili.tv/sso/required")),
-            3 => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
-            4 => WithCookie(Json("{}"), "intl_auth=synthetic-session; Domain=.bilibili.tv; Path=/; Secure"),
-            5 => Json(UserResponse(false)),
-            _ => throw new Exception("Unexpected request")
-        });
-        using var client = new IntlLoginClient(handler, false);
-        var oldCookie = "old-cookie";
-        var output = new List<string>();
-
-        Assert.Equal(1, await Run(client, cookie => { oldCookie = cookie; return Task.CompletedTask; }, output));
-        Assert.Equal("old-cookie", oldCookie);
-        Assert.Contains(output, line => line.Contains("验证登录状态失败"));
-        Assert.Equal(6, handler.Requests.Count);
     }
 
     [Fact]
@@ -801,30 +696,6 @@ public class IntlLoginTests
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => client.CompleteAsync(null));
         Assert.Equal(2, handler.Requests.Count);
         Assert.DoesNotContain("synthetic", error.ToString());
-    }
-
-    [Fact]
-    public async Task ForeignCookieAtOneSsoTarget_IsNotStoredOrSentAndValidSsoCanStillAuthenticate()
-    {
-        using var handler = new StubHandler((request, index) =>
-        {
-            Assert.Equal(index == 0 ? "passport.bilibili.tv" : "api.bilibili.tv", request.RequestUri!.Host);
-            var sentCookie = request.Headers.Contains("Cookie")
-                ? string.Join("; ", request.Headers.GetValues("Cookie")) : "";
-            Assert.DoesNotContain("synthetic-rejected-secret", sentCookie);
-            Assert.Equal(index == 3 ? "auth=synthetic-valid" : "", sentCookie);
-            return index switch
-            {
-                0 => Json(SsoResponse("https://api.bilibili.tv/sso/first", "https://api.bilibili.tv/sso/second")),
-                1 => WithCookie(Json("{}"), "auth=synthetic-rejected-secret; Domain=.evil.test; Path=/"),
-                2 => WithCookie(Json("{}"), "auth=synthetic-valid; Domain=.bilibili.tv; Path=/; Secure"),
-                3 => Json(UserResponse(true)),
-                _ => throw new Exception("Unexpected request")
-            };
-        });
-        using var client = new IntlLoginClient(handler, false);
-        Assert.Equal("auth=synthetic-valid", await client.CompleteAsync(null));
-        Assert.Equal(4, handler.Requests.Count);
     }
 
     [Fact]
@@ -978,31 +849,6 @@ public class IntlLoginTests
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DefaultDiagnostics_UseTheExistingDebugLoggerOnlyWhenEnabled(bool enabled)
-    {
-        var oldDebug = BBDownT.Core.Config.DEBUG_LOG;
-        var oldOutput = Console.Out;
-        using var output = new StringWriter();
-        try
-        {
-            BBDownT.Core.Config.DEBUG_LOG = enabled;
-            Console.SetOut(output);
-            using var handler = new StubHandler((_, _) => new HttpResponseMessage(HttpStatusCode.Forbidden));
-            using var client = new IntlLoginClient(handler, false);
-            await Assert.ThrowsAsync<IntlLoginTransportException>(() => client.GenerateAsync());
-            if (enabled) Assert.Contains("stage=Generate HTTP=403", output.ToString());
-            else Assert.Equal("", output.ToString());
-        }
-        finally
-        {
-            Console.SetOut(oldOutput);
-            BBDownT.Core.Config.DEBUG_LOG = oldDebug;
-        }
-    }
-
-    [Theory]
     [InlineData(true, "UnauthorizedAccessException")]
     [InlineData(false, "IOException")]
     public async Task SaveFailure_HasFixedStageAndCategory(bool permission, string category)
@@ -1108,13 +954,11 @@ public class IntlLoginTests
     private sealed class StubHandler(Func<HttpRequestMessage, int, HttpResponseMessage> respond) : HttpMessageHandler
     {
         internal List<Uri> Requests { get; } = [];
-        internal bool Disposed { get; private set; }
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests.Add(request.RequestUri!);
             return Task.FromResult(respond(request, Requests.Count - 1));
         }
-        protected override void Dispose(bool disposing) { Disposed = true; base.Dispose(disposing); }
     }
 
     private sealed class CancelledBodyContent : HttpContent

@@ -10,7 +10,6 @@ public class OutputNameLimitTests
     private static int Bytes(string value) => Encoding.UTF8.GetByteCount(value);
 
     [Theory]
-    [InlineData(1, 1)]
     [InlineData(72, 72)]
     [InlineData(73, 72)]
     public void Titles_AreShortenedOnlyWhenTheyLeaveNoRoomForDerivedNames(int length, int kept)

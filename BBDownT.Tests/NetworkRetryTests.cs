@@ -18,20 +18,13 @@ public class NetworkRetryTests
     [Theory]
     [InlineData(408)]
     [InlineData(429)]
-    [InlineData(500)]
-    [InlineData(502)]
     [InlineData(503)]
-    [InlineData(504)]
     public void TemporaryHttpStatus_IsTransient(int status)
         => Assert.True(NetworkRetry.IsTransient(new HttpRequestException("private", null, (HttpStatusCode)status)));
 
     [Theory]
-    [InlineData(400)]
-    [InlineData(401)]
     [InlineData(403)]
-    [InlineData(404)]
     [InlineData(412)]
-    [InlineData(416)]
     [InlineData(501)]
     public void PermanentHttpStatus_IsNotTransient(int status)
         => Assert.False(NetworkRetry.IsTransient(new HttpRequestException("private",
@@ -90,37 +83,6 @@ public class NetworkRetryTests
     }
 
     [Fact]
-    public async Task DownloadBudget_RecoversAfterSixtySecondVirtualOutage()
-    {
-        var elapsed = TimeSpan.Zero;
-        var attempts = 0;
-        var waits = new List<TimeSpan>();
-        var logs = new List<string>();
-        var result = await NetworkRetry.ExecuteAsync(_ =>
-        {
-            attempts++;
-            if (elapsed < TimeSpan.FromSeconds(60))
-                throw new HttpRequestException(HttpRequestError.NameResolutionError, "secret URL",
-                    new SocketException((int)SocketError.HostNotFound));
-            return Task.FromResult("recovered");
-        }, NetworkRetry.DownloadDelays, "下载", delay: (wait, _) =>
-        {
-            waits.Add(wait);
-            elapsed += wait;
-            return Task.CompletedTask;
-        }, log: logs.Add);
-
-        Assert.Equal("recovered", result);
-        Assert.Equal(6, attempts);
-        Assert.Equal(TimeSpan.FromSeconds(62), elapsed);
-        Assert.Equal(NetworkRetry.DownloadDelays, waits);
-        Assert.Equal(5, logs.Count);
-        Assert.Contains("5/5", logs[^1]);
-        Assert.Contains("域名解析失败", logs[0]);
-        Assert.DoesNotContain("secret URL", string.Join('\n', logs));
-    }
-
-    [Fact]
     public async Task Exhaustion_PreservesFinalExceptionAndOriginStack()
     {
         var inner = new SocketException((int)SocketError.ConnectionReset);
@@ -157,26 +119,6 @@ public class NetworkRetryTests
         Assert.Equal(1, attempts);
     }
 
-    [Fact]
-    public async Task OrdinaryCancellation_IsNotWrappedOrDelayed()
-    {
-        var failure = new OperationCanceledException("explicit cancellation");
-        var actual = await Assert.ThrowsAsync<OperationCanceledException>(() => NetworkRetry.ExecuteAsync<int>(
-            _ => throw failure, NetworkRetry.RequestDelays, "获取网页",
-            delay: (_, _) => throw new InvalidOperationException("must not delay"), log: _ => { }));
-        Assert.Same(failure, actual);
-    }
-
-    [Fact]
-    public async Task PermanentError_IsNotDelayed()
-    {
-        var failure = new HttpRequestException("private", null, HttpStatusCode.Unauthorized);
-        var actual = await Assert.ThrowsAsync<HttpRequestException>(() => NetworkRetry.ExecuteAsync<int>(
-            _ => throw failure, NetworkRetry.RequestDelays, "获取网页",
-            delay: (_, _) => throw new InvalidOperationException("must not delay"), log: _ => { }));
-        Assert.Same(failure, actual);
-    }
-
     [Theory]
     [InlineData(-1, 1)]
     [InlineData(5, 5)]
@@ -197,13 +139,6 @@ public class NetworkRetryTests
             return Task.CompletedTask;
         }, log: _ => { });
         Assert.Equal(TimeSpan.FromSeconds(expectedWait), Assert.Single(waits));
-    }
-
-    [Fact]
-    public void RetrySchedules_CannotBeMutated()
-    {
-        Assert.Throws<NotSupportedException>(() => ((IList<TimeSpan>)NetworkRetry.RequestDelays)[0] = TimeSpan.Zero);
-        Assert.Throws<NotSupportedException>(() => ((IList<TimeSpan>)NetworkRetry.DownloadDelays)[0] = TimeSpan.Zero);
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]

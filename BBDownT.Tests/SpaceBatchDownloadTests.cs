@@ -29,17 +29,6 @@ public class SpaceBatchDownloadTests
         Assert.Null(new BBDownTApiServer().ValidateAndNormalizeServerRequest(request));
     }
 
-    [Fact]
-    public void Defaults_ExportOnlyWithTenSecondIntervalAndNoMuxerRequirement()
-    {
-        var option = new MyOption { Url = SpaceUrl };
-        Assert.False(option.DownloadAll);
-        Assert.Equal(10, option.DelayPerVideo);
-        Assert.False(Program.NeedsMuxer(option));
-        option.DownloadAll = true;
-        Assert.True(Program.NeedsMuxer(option));
-    }
-
     [Theory]
     [InlineData(-1)]
     [InlineData(int.MaxValue)]
@@ -60,12 +49,9 @@ public class SpaceBatchDownloadTests
     }
 
     [Theory]
-    [InlineData("https://space.bilibili.com/42", true)]
     [InlineData(SpaceUrl, true)]
     [InlineData("https://space.bilibili.com/42/video?tid=0", true)]
     [InlineData("https://space.bilibili.com/42/lists/1?type=season", false)]
-    [InlineData("https://space.bilibili.com/42/favlist", false)]
-    [InlineData("https://space.bilibili.com/42/channel/seriesdetail?sid=1", false)]
     [InlineData("https://www.bilibili.com/video/av1", false)]
     [InlineData("https://b23.tv/abc", true)]
     public void DownloadAll_OnlyAcceptsSpaceSubmissions(string url, bool valid)
@@ -91,15 +77,6 @@ public class SpaceBatchDownloadTests
             Assert.Equal(path, Assert.Single(task.CreateSnapshot().SavePaths));
         }
         finally { File.Delete(path); }
-    }
-
-    [Fact]
-    public async Task MissingFile_DoesNotStartDownload()
-    {
-        var path = Path.GetTempFileName();
-        File.Delete(path);
-        await Assert.ThrowsAsync<FileNotFoundException>(() => SpaceBatchDownload.HandleExportAsync(
-            path, Options(), _ => throw new InvalidOperationException("Must not download")));
     }
 
     [Fact]

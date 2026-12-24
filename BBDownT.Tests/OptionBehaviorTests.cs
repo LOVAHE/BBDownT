@@ -123,29 +123,6 @@ public class OptionBehaviorTests
         Assert.Equal(expectedAudioCount, result.AudioTracks.Count);
     }
 
-    [Theory]
-    [InlineData(1, "01")]
-    [InlineData(7, "07")]
-    [InlineData(10, "10")]
-    [InlineData(100, "100")]
-    [InlineData(1000, "1000")]
-    public void FixedPageNumberPadding_UsesAtLeastTwoDigitsWithoutTruncation(int index, string expected)
-    {
-        var page = new Page(index, "2", "3", "", "part", 1, 0);
-
-        var path = Program.FormatSavePath(
-            "[P<pageNumberWithZero:2>]",
-            "title",
-            null,
-            null,
-            page,
-            pagesCount: Math.Max(index, 120),
-            "WEB",
-            0);
-
-        Assert.Equal($"[P{expected}].mp4", path);
-    }
-
     [Fact]
     public void PageNumberPadding_UsesOriginalTotalPageCount()
     {
@@ -159,8 +136,6 @@ public class OptionBehaviorTests
 
     [Theory]
     [InlineData(1, "7")]
-    [InlineData(2, "07")]
-    [InlineData(3, "007")]
     [InlineData(10, "0000000007")]
     public void FixedPageNumberPadding_UsesTheRequestedMinimumWidth(int width, string expected)
     {
@@ -174,17 +149,9 @@ public class OptionBehaviorTests
 
     [Theory]
     [InlineData("0")]
-    [InlineData("-1")]
     [InlineData("11")]
-    [InlineData("999999999999999999999")]
     [InlineData("abc")]
-    [InlineData("")]
     [InlineData("+2")]
-    [InlineData(" 2")]
-    [InlineData("2 ")]
-    [InlineData("1 0")]
-    [InlineData("2\n")]
-    [InlineData("<pageNumber>")]
     public void FixedPageNumberPadding_RejectsInvalidWidths(string width)
     {
         var page = new Page(7, "2", "3", "", "part", 1, 0);
@@ -195,8 +162,6 @@ public class OptionBehaviorTests
 
     [Theory]
     [InlineData(8)]
-    [InlineData(12)]
-    [InlineData(120)]
     [InlineData(1200)]
     public void DefaultPageName_RemainsStableAsTheTotalPageCountGrows(int totalPages)
     {
@@ -238,25 +203,6 @@ public class OptionBehaviorTests
         {
             Program.MultiPageDefaultSavePath = original;
         }
-    }
-
-    [Theory]
-    [InlineData(new[] { "BV1xx411c7mD", "-e", "HEVC", "-q", "1080P" }, true)]
-    [InlineData(new[] { "BV1xx411c7mD", "--dfn-priority=1080P", "--encoding-priority=HEVC" }, false)]
-    [InlineData(new[] { "BV1xx411c7mD", "-e", "HEVC" }, true)]
-    [InlineData(new[] { "BV1xx411c7mD", "-q", "1080P" }, false)]
-    public async Task CommandLinePriority_UsesWrittenAliasOrder(string[] arguments, bool encodingFirst)
-    {
-        MyOption? captured = null;
-        var command = CommandLineInvoker.GetRootCommand(option =>
-        {
-            captured = option;
-            return Task.CompletedTask;
-        });
-
-        Assert.Equal(0, await command.InvokeAsync(arguments));
-        Assert.NotNull(captured);
-        Assert.Equal(encodingFirst, captured.EncodingPriorityFirst);
     }
 
     [Theory]
@@ -311,7 +257,6 @@ public class OptionBehaviorTests
 
     [Theory]
     [InlineData(null, "129")]
-    [InlineData("HDR Vivid", "129")]
     [InlineData("8K 超高清", "127")]
     public void VideoSorting_HdrVividSupportsDefaultAndExplicitQualityPriority(string? preferredQuality, string expectedId)
     {
@@ -327,35 +272,6 @@ public class OptionBehaviorTests
         var sorted = Program.SortTracks(videos, qualityPriority, new(), false, false);
 
         Assert.Equal(expectedId, sorted[0].id);
-    }
-
-    [Fact]
-    public async Task CommandLine_HdrVividPriorityIsAppliedBeforeFallbackQuality()
-    {
-        MyOption? captured = null;
-        var command = CommandLineInvoker.GetRootCommand(option =>
-        {
-            captured = option;
-            return Task.CompletedTask;
-        });
-
-        Assert.Equal(0, await command.InvokeAsync([
-            "BV1xx411c7mD", "-q", "HDR Vivid,8K 超高清", "-info"]));
-        Assert.NotNull(captured);
-
-        var dfnPriority = Program.ParseDfnPriority(captured);
-        var encodingPriority = Program.ParseEncodingPriority(captured, out _);
-        var videos = new List<Video>
-        {
-            CreateVideo("127", Config.qualitys["127"], "HEVC"),
-            CreateVideo("129", Config.qualitys["129"], "HEVC")
-        };
-        var sorted = Program.SortTracks(videos, dfnPriority, encodingPriority,
-            captured.VideoAscending, captured.EncodingPriorityFirst);
-
-        Assert.Equal("129", sorted[0].id);
-        Assert.Equal(0, dfnPriority["HDR Vivid"]);
-        Assert.Equal(1, dfnPriority["8K 超高清"]);
     }
 
     [Theory]

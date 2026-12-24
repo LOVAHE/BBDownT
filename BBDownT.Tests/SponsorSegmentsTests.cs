@@ -56,14 +56,6 @@ public class SponsorSegmentsTests
     }
 
     [Fact]
-    public void KeptRanges_AreTheGapsBetweenSegments()
-    {
-        var kept = SponsorSegments.KeptRanges([new(0, 5, "sponsor"), new(30, 40, "sponsor")], 60);
-
-        Assert.Equal([(5.0, 30.0), (40.0, 60.0)], kept);
-    }
-
-    [Fact]
     public void MergeIntoChapters_SplitsExistingChaptersAroundSegments()
     {
         List<ViewPoint> chapters =

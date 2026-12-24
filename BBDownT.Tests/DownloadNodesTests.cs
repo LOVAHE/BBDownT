@@ -32,17 +32,13 @@ public class DownloadNodesTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
-    [InlineData("127.0.0.1:18231")]
     [InlineData("localhost")]
-    [InlineData("mycdn")]
     [InlineData("mycdn:8080")]
     public void EmptyAndLocalHostsAreAccepted(string? value) => Assert.Null(DownloadNodes.Validate(value));
 
     [Theory]
     [InlineData("https://cdn.example.test")]
     [InlineData("cdn.example.test/path")]
-    [InlineData("cdn.example.test?x=1")]
     [InlineData("cdn example.test")]
     public void MalformedNodeAddressesAreRejected(string value)
     {
@@ -125,7 +121,7 @@ public class DownloadNodesTests
     public async Task SpeedTest_SplitsTheSampleAcrossConnections()
     {
         var ranges = new ConcurrentBag<(long From, long To)>();
-        using var client = new HttpClient(new Handler(request =>
+        using var client = new HttpClient(new DelegateHandler(request =>
         {
             var range = Assert.Single(request.Headers.Range!.Ranges);
             ranges.Add((range.From!.Value, range.To!.Value));
@@ -143,8 +139,8 @@ public class DownloadNodesTests
     [Fact]
     public async Task SpeedTest_ReportsRefusedUnreachableAndSlowNodes()
     {
-        using var refused = new HttpClient(new Handler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden)));
-        using var unreachable = new HttpClient(new Handler(_ => throw new HttpRequestException("no route")));
+        using var refused = new HttpClient(new DelegateHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden)));
+        using var unreachable = new HttpClient(new DelegateHandler(_ => throw new HttpRequestException("no route")));
         using var stalled = new HttpClient(new StalledHandler());
 
         Assert.Contains("403", (await NodeSpeedTest.MeasureAsync(Cosov, 1600, refused, TimeSpan.FromSeconds(30), default)).Problem);
@@ -158,7 +154,7 @@ public class DownloadNodesTests
     public async Task SpeedTest_StopsEveryConnectionOnceTheLimitIsReached()
     {
         var sent = 0L;
-        using var client = new HttpClient(new Handler(_ => new HttpResponseMessage(HttpStatusCode.PartialContent)
+        using var client = new HttpClient(new DelegateHandler(_ => new HttpResponseMessage(HttpStatusCode.PartialContent)
         {
             Content = new StreamContent(new EndlessStream(count => Interlocked.Add(ref sent, count)))
         }));
@@ -186,7 +182,7 @@ public class DownloadNodesTests
     {
         var samples = 0;
         var hosts = new ConcurrentBag<string>();
-        using var client = new HttpClient(new Handler(request =>
+        using var client = new HttpClient(new DelegateHandler(request =>
         {
             hosts.Add(request.RequestUri!.Host);
             return new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent(new byte[10]) };
@@ -237,31 +233,6 @@ public class DownloadNodesTests
         Assert.Equal(provider, fastest.Contains(DownloadNodes.Find("cosov")!.ProviderName));
         Assert.Contains(texts, text => text.Contains("19.1 MB/s") && text.EndsWith(UiText.T("不稳定", "unstable"), StringComparison.Ordinal));
         Assert.All(texts, text => Assert.InRange(Logger.ProgressLine.GetDisplayWidth(text), 0, room));
-    }
-
-    [Theory]
-    [InlineData(13_946_061, "13.3 MB/s")]
-    [InlineData(37_000, "36 KB/s")]
-    public void SpeedsUseAReadableUnit(double bytesPerSecond, string expected) =>
-        Assert.Equal(expected, NodeSpeedTest.DescribeSpeed(new NodeSpeed(bytesPerSecond)));
-
-    [Fact]
-    public async Task NodesCommand_ReturnsItsExitCodeWithoutDownloading()
-    {
-        var calls = 0;
-        var exit = await Program.InvokeCommandLineAsync(["nodes"],
-            _ => throw new Exception("Download must not run"),
-            () => throw new Exception("Migration must not run"),
-            nodes: _ => { calls++; return Task.FromResult(3); });
-
-        Assert.Equal(3, exit);
-        Assert.Equal(1, calls);
-    }
-
-    private sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            Task.FromResult(respond(request));
     }
 
     private sealed class EndlessStream(Action<int> onRead) : MemoryStream

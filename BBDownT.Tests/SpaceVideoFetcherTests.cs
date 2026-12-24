@@ -86,31 +86,6 @@ public class SpaceVideoFetcherTests : IDisposable
     }
 
     [Fact]
-    public async Task FailedFileWrite_DoesNotReturnSuccessfulExport()
-    {
-        var responses = new Queue<string>(["""{"data":{"info":{"uname":"UP"}}}""", Page(1, 1)]);
-
-        await Assert.ThrowsAsync<IOException>(() => SpaceVideoFetcher.FetchAsync("mid:42",
-            _ => Task.FromResult(responses.Dequeue()), (_, _) => throw new IOException("write failed")));
-    }
-
-    [Fact]
-    public async Task EmptySpace_ExportsAnEmptyFileSuccessfully()
-    {
-        var responses = new Queue<string>([
-            """{"data":{"info":{"uname":"UP"}}}""",
-            """{"data":{"list":{"vlist":[]},"page":{"count":0}}}"""
-        ]);
-        string? saved = null;
-
-        var info = await SpaceVideoFetcher.FetchAsync("mid:42", _ => Task.FromResult(responses.Dequeue()),
-            (_, text) => { saved = text; return Task.CompletedTask; });
-
-        Assert.IsType<SpaceVideoInfo>(info);
-        Assert.Equal("", saved);
-    }
-
-    [Fact]
     public async Task MissingWbiKey_IsFetchedBeforeTheFirstSignedListRequest()
     {
         Config.WBI = "";

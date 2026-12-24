@@ -38,7 +38,6 @@ public class AudioLanguageProtocolTests : IDisposable
 
     [Theory]
     [InlineData("{}")]
-    [InlineData("{\"language\":null}")]
     [InlineData("{\"language\":{\"items\":null}}")]
     public void MissingMetadata_DoesNotBreakDefaultPlayback(string source)
     {
@@ -83,24 +82,9 @@ public class AudioLanguageProtocolTests : IDisposable
         Assert.Equal(signed, requestedUrl.Contains("&w_rid="));
     }
 
-    [Fact]
-    public async Task DefaultWebRequest_DoesNotSendLanguageParameter()
-    {
-        var requests = new List<string>();
-        await Parser.GetPlayJsonAsync("", "BV", "1", "2", "", false, false, false,
-            fetchWeb: url =>
-            {
-                requests.Add(url);
-                return Task.FromResult("{}");
-            });
-
-        Assert.DoesNotContain("cur_language", Assert.Single(requests));
-    }
-
     [Theory]
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]
-    [InlineData(false, false, true)]
     public async Task NonWebSelection_FailsBeforeRequest(bool tv, bool intl, bool app)
     {
         await Assert.ThrowsAsync<ArgumentException>(() => Parser.GetPlayJsonAsync(

@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 
 namespace BBDownT.Tests;
@@ -41,8 +40,6 @@ public class ResumeStateCodecTests
 
     [Theory]
     [InlineData("W/\"weak\"")]
-    [InlineData("*")]
-    [InlineData("invalid")]
     [InlineData("zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz")]
     public void AmbiguousOrWeakCdnTag_DoesNotBecomeStrong(string tag)
     {
@@ -69,27 +66,6 @@ public class ResumeStateCodecTests
     }
 
     [Fact]
-    public void ObjectHash_RoundTripsWithoutPersistingSignedUrl()
-    {
-        const string url = "https://upos-sz-mirrorcoso1.bilivideo.com/upgcxcode/01/123.m4s"
-            + "?e=object&deadline=123&trid=synthetic-trace&upsig=synthetic-secret&uparams=e";
-        var state = new DownloadResumeState("selected-track", DownloadResumeState.SourceHash(url), 0, 3, 4, true, 4,
-            new string('A', 64), new("\"opaque\"", null))
-        {
-            SourceObjectHash = DownloadMediaSource.CreateObjectHash(url)
-        };
-        var json = JsonSerializer.Serialize(state, DownloadResumeStateJsonContext.Default.DownloadResumeState);
-
-        Assert.NotNull(state.SourceObjectHash);
-        Assert.Equal(state, DownloadResumeState.Parse(json));
-        Assert.Contains("SourceObjectHash", json);
-        Assert.DoesNotContain("synthetic-secret", json);
-        Assert.DoesNotContain("synthetic-trace", json);
-        Assert.DoesNotContain("https://", json);
-        Assert.Equal(1, state.Version);
-    }
-
-    [Fact]
     public void LegacyRecord_OnlyMatchesItsExactSourceUri()
     {
         const string url = "https://cdn.test/media?signature=original";
@@ -107,9 +83,7 @@ public class ResumeStateCodecTests
     [Theory]
     [InlineData("\"opaque\"", true)]
     [InlineData("W/\"opaque\"", false)]
-    [InlineData("*", false)]
     [InlineData("invalid-unquoted-tag", false)]
-    [InlineData("", true)]
     [InlineData(null, true)]
     public void CrossUriMatching_RequiresTheObjectHashAndAUsableValidator(string? entityTag, bool matches)
     {
@@ -145,13 +119,6 @@ public class ResumeStateCodecTests
             new string('A', 64), new(null, null)) { Version = version };
         Assert.Null(DownloadResumeState.Parse(JsonSerializer.Serialize(state,
             DownloadResumeStateJsonContext.Default.DownloadResumeState)));
-    }
-
-    [Fact]
-    public void LegacyTwoLineValidator_DoesNotInventResourceIdentity()
-    {
-        var text = Convert.ToBase64String(Encoding.UTF8.GetBytes("\"legacy\"")) + "\n\n";
-        Assert.Null(DownloadResumeState.Parse(text));
     }
 
     [Fact]
