@@ -20,6 +20,7 @@ internal static partial class TuiApp
     private const string Dim = "#8a8a8a";
     private static string Placeholder => T("粘贴链接或 BV 号", "Paste a link or BV ID");
     private const string Frame = "#5a5a5a";
+    private static readonly string StartDirectory = Environment.CurrentDirectory;
     private static TextWriter terminal = Console.Out;
 
     internal static bool CanRun(string[] args) =>
@@ -1636,6 +1637,7 @@ internal static partial class TuiApp
         MyOption? captured = null;
         var code = await Program.InvokeCommandLineAsync([url], option =>
         {
+            option.WorkDir = Path.GetFullPath(Environment.ExpandEnvironmentVariables(option.WorkDir), StartDirectory);
             captured = option;
             return Task.CompletedTask;
         }, () => 0);

@@ -21,6 +21,22 @@ public class DownloadMediaSourceTests
     }
 
     [Fact]
+    public void RealAddressFormat_KeepsTheObjectHashAfterANewSignature()
+    {
+        const string first = "http://upos-sz-mirrorcoso1.bilivideo.com/upgcxcode/38/87/123/123-1-30032.m4s?e=proof=&uipk=5&nbs=1&deadline=123"
+            + "&gen=playurlv3&os=cosovbv&oi=1&trid=trace-au&mid=0&platform=pc&og=hw&upsig=secret-a"
+            + "&uparams=e,uipk,nbs,deadline,gen,os,oi,trid,mid,platform,og&bvc=vod&nettype=0&bw=1000&lrs=0&V=v3.1.8"
+            + "&build=0&dl=0&f=u_0_0&qn_dyeid=490b41da96a337b91c0096ebf86b2cc5&agrr=1&buvid=A&orderid=0,2";
+        const string second = "http://upos-sz-mirrorcoso1.bilivideo.com/upgcxcode/38/87/123/123-1-30032.m4s?e=proof=&oi=1&nbs=1&uipk=5&mid=0"
+            + "&gen=playurlv3&os=akam&og=hw&platform=pc&trid=trace-bu&deadline=456&upsig=secret-b"
+            + "&uparams=e,oi,nbs,uipk,mid,gen,os,og,platform,trid,deadline&hdnts=exp=456~hmac=b&bvc=vod&nettype=0&bw=1000&lrs=0&V=v3.1.8.0"
+            + "&f=u_0_0&agrr=1&buvid=B&build=0&dl=0&orderid=0,2";
+
+        Assert.NotNull(DownloadMediaSource.CreateObjectHash(first));
+        Assert.Equal(DownloadMediaSource.CreateObjectHash(first), DownloadMediaSource.CreateObjectHash(second));
+    }
+
+    [Fact]
     public void QueryOrderAndFragment_DoNotChangeTheObjectHash()
     {
         var split = Url.Split('?');

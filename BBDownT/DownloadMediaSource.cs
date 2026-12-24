@@ -58,7 +58,7 @@ internal static class DownloadMediaSource
         fields["uparams"] = string.Join(",", signedFields.OrderBy(name => name, StringComparer.Ordinal));
 
         // These fields rotated in repeated provider responses for the same selected object.
-        foreach (var name in new[] { "deadline", "trid", "upsig", "hdnts" }) fields.Remove(name);
+        foreach (var name in new[] { "deadline", "trid", "upsig", "hdnts", "V" }) fields.Remove(name);
         if (!signedFields.Contains("qn_dyeid") && fields.TryGetValue("qn_dyeid", out var trace)
             && trace.Length == 32 && trace.All(IsHex)) fields.Remove("qn_dyeid");
         // buvid identifies the client. These two storage routes were verified
@@ -94,8 +94,7 @@ internal static class DownloadMediaSource
     }
 
     private static bool IsFieldName(string name)
-        => name.Length > 0 && name[0] is >= 'a' and <= 'z'
-            && name.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_');
+        => name.Length > 0 && char.IsAsciiLetter(name[0]) && name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_');
 
     private static bool HasValidEncoding(string value)
     {
