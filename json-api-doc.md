@@ -1,10 +1,12 @@
 # JSON API文档
 
+> v1 即将弃用，请使用 [v2](./json-api-doc2.md)。
+
 ## API
 
 如果以服务器模式启动BBDownT，BBDownT会在本地启动一个http server，该服务器有以下API：
 
-默认监听地址为`http://127.0.0.1:23333`。监听本机地址时默认不需要Token；监听`0.0.0.0`或其他非本机地址时会启用API Token。Token可以通过`--api-token`或`BBDownT.config`配置，未配置时启动会自动生成。
+默认监听地址为`http://127.0.0.1:23333`。所有请求都需要Token。Token可以通过`--api-token`或`BBDownT.config`配置，未配置时启动会自动生成。
 
 需要Token时，请在请求头中携带以下任意一种：
 
@@ -251,7 +253,7 @@ DELETE /remove-finished/{id}
 #### 按空间清单批量下载
 
 ```shell
-curl -X POST -H 'Content-Type: application/json' -d '{ "Url": "https://space.bilibili.com/123456", "DownloadAll": true, "DelayPerVideo": 15 }' http://localhost:23333/add-task
+curl -X POST -H 'Content-Type: application/json' -H 'Authorization: Bearer <token>' -d '{ "Url": "https://space.bilibili.com/123456", "DownloadAll": true, "DelayPerVideo": 15 }' http://localhost:23333/add-task
 ```
 
 省略 `DownloadAll` 或设为 `false` 时只导出TXT。需要鉴权的服务仍须携带API Token。
@@ -259,7 +261,7 @@ curl -X POST -H 'Content-Type: application/json' -d '{ "Url": "https://space.bil
 #### 用BV号添加任务
 
 ```shell
-curl -X POST -H 'Content-Type: application/json' -d '{ "Url": "BV1qt4y1X7TW" }' http://localhost:23333/add-task
+curl -X POST -H 'Content-Type: application/json' -H 'Authorization: Bearer <token>' -d '{ "Url": "BV1qt4y1X7TW" }' http://localhost:23333/add-task
 ```
 
 #### 携带API Token添加任务
@@ -271,5 +273,5 @@ curl -X POST -H 'Content-Type: application/json' -H 'Authorization: Bearer <toke
 #### 使用相对路径输出
 
 ```shell
-curl -X POST -H 'Content-Type: application/json' -d '{ "Url": "BV1qt4y1X7TW", "FilePattern": "downloads/<videoTitle>[<dfn>]" }' http://localhost:23333/add-task
+curl -X POST -H 'Content-Type: application/json' -H 'Authorization: Bearer <token>' -d '{ "Url": "BV1qt4y1X7TW", "FilePattern": "downloads/<videoTitle>[<dfn>]" }' http://localhost:23333/add-task
 ```

@@ -217,6 +217,8 @@ BBDownT支持读取本地配置文件以简化命令行的手动输入。
 
 如果没有指定`--config-file`，则默认读取程序同目录下的`BBDownT.config`文件；若指定该参数，则读取对应文件。
 
+服务器模式默认使用独立的配置文件，即程序同目录下的`BBDownT.Server.config`，未填写的选项使用`BBDownT.config`中的设置。
+
 普通启动只读取BBDownT自己的配置文件，不会自动探测、迁移旧版BBDown的配置、登录文件或下载归档。
 
 一个典型的配置文件:
@@ -423,7 +425,7 @@ BBDownT serve -l http://0.0.0.0:12450
 
 API服务器不支持HTTPS配置，如果有需要请自行使用nginx等反向代理进行配置
 
-API详细请参考[json-api-doc.md](./json-api-doc.md)
+API详细请参考[json-api-doc2.md](./json-api-doc2.md)
 
 </details>
 
@@ -526,7 +528,7 @@ Options:
   --ui-lang <ui-lang>                                          界面语言：auto 跟随系统，zh 中文，en 英文
   --update                                                     将独立可执行程序更新到最新版本（测试版可更新到同版本号的后续测试版）；需单独使用
   --migrate                                                    手动迁移程序目录中的旧版BBDown配置、登录文件和下载记录
-  --api-token <api-token>                                      服务器API鉴权Token，监听非本机地址且未配置时会自动生成
+  --api-token <api-token>                                      服务器API鉴权Token，多个Token用半角逗号分隔，未配置时会自动生成
   -?, -h, --help                                               显示帮助
   --version                                                    显示版本
 

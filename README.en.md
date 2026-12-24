@@ -217,6 +217,8 @@ BBDownT can read options from a config file so you don't have to type them every
 
 Without `--config-file`, it reads `BBDownT.config` next to the program; with it, it reads the file you name.
 
+Server mode has its own config file, `BBDownT.Server.config`, also next to the program. Options not set there come from `BBDownT.config`.
+
 A normal start reads only BBDownT's own config file. It never detects or migrates BBDown's config, login files or download archive on its own.
 
 A typical config file:
@@ -424,7 +426,7 @@ BBDownT serve -l http://0.0.0.0:12450
 
 The API server doesn't do HTTPS itself. If you need it, put a reverse proxy such as nginx in front.
 
-See [json-api-doc.md](./json-api-doc.md) for the API.
+See [json-api-doc2.md](./json-api-doc2.md) for the API.
 
 </details>
 
@@ -526,7 +528,7 @@ Options:
   --ui-lang <ui-lang>                                          Interface language: auto (follow system), zh, en
   --update                                                     Update the standalone executable to the latest version (betas can update to later betas of the same version); use on its own
   --migrate                                                    Migrate the legacy BBDown config, login files and download archive in the program folder
-  --api-token <api-token>                                      Server API token; generated automatically when listening on a non-local address without one
+  --api-token <api-token>                                      Server API tokens, comma-separated; generated automatically if not set
   -?, -h, --help                                               Show help
   --version                                                    Show version
 
