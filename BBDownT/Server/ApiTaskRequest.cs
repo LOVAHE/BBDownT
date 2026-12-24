@@ -35,6 +35,8 @@ internal static class ApiTaskRequest
         ThrowIfInvalid(validateRequest(request));
 
         var task = defaults.Copy();
+        if (BBDownTApiServer.HasUnsafeOutputPattern(task.FilePattern)) task.FilePattern = "";
+        if (BBDownTApiServer.HasUnsafeOutputPattern(task.MultiFilePattern)) task.MultiFilePattern = "";
         Apply(body, task);
         task.Url = request.Url;
         task.WorkDir = request.WorkDir;

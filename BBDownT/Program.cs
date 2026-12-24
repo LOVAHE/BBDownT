@@ -388,7 +388,7 @@ partial class Program
         return DoWorkAsync(myOption);
     }
 
-    private static void StartServer(
+    private static int StartServer(
         string? listenUrl,
         string? apiToken,
         bool allowAria2cArgs,
@@ -407,6 +407,7 @@ partial class Program
         string configFile,
         ServeRequestOptions? taskDefaults)
     {
+        if (taskDefaults is null) return 1;
         Config.DEBUG_LOG = ServerDebug = debug;
         var defaultListenUrl = "http://127.0.0.1:23333";
         var actualListenUrl = string.IsNullOrEmpty(listenUrl) ? defaultListenUrl : listenUrl;
@@ -432,6 +433,7 @@ partial class Program
         var server = new BBDownTApiServer(serverOptions, taskDefaults);
         server.SetUpServer();
         server.Run(actualListenUrl, apiToken);
+        return 0;
     }
 
     private static void ApplyServeSecurityOptions(bool allowInsecureTls, string? cookieAllowedDomains, int maxGrpcMessageMb)

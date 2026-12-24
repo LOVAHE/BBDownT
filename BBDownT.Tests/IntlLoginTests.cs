@@ -566,7 +566,7 @@ public class IntlLoginTests
         var files = new Dictionary<string, string>
         {
             [Path.Combine("/in-memory", "BBDownTIntl.data")] = "intl_auth=synthetic-intl",
-            [Path.Combine("/in-memory", "BBDownT.data")] = "SESSDATA=synthetic-domestic"
+            [Path.Combine("/in-memory", "BBDownT.data")] = "SESSDATA=synthetic-domestic\r\n"
         };
         var reads = new List<string>();
 

@@ -47,6 +47,15 @@ public class CommandLineEntryTests
     }
 
     [Fact]
+    public async Task Serve_RefusesToStartWithInvalidTaskDefaults()
+    {
+        var result = await Invoke(["serve"], config: "--skip-cover\n--delay-per-video abc\n");
+
+        Assert.Equal(1, result.ExitCode);
+        Assert.Contains("--delay-per-video", result.Output);
+    }
+
+    [Fact]
     public async Task CombinedOptions_ReachTheWorkHandlerAndOverrideConfig()
     {
         var result = await Invoke([

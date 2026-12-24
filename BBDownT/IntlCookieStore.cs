@@ -37,7 +37,7 @@ internal static class IntlCookieStore
         var path = Path.Combine(directory, international ? FileName : "BBDownT.data");
         if (!(exists ?? File.Exists)(path)) return ("", null);
         var cookie = (read ?? File.ReadAllText)(path);
-        if (!international) return (cookie, path);
+        if (!international) return (cookie.Trim(), path);
         try
         {
             return (Normalize(cookie), path);

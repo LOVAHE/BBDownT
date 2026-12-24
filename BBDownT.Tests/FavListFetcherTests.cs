@@ -84,6 +84,17 @@ public class FavListFetcherTests
         Assert.Empty(result.PagesInfo);
     }
 
+    [Theory]
+    [InlineData("""{"code":0,"data":null}""")]
+    [InlineData("""{"code":0,"data":{"list":[]}}""")]
+    public async Task UserWithoutPublicFavorites_IsReportedAsSuch(string response)
+    {
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => FavListFetcher.FetchAsync("favId::7",
+            _ => Task.FromResult(response), _ => throw new InvalidOperationException("No video expansion expected")));
+
+        Assert.Equal("该用户没有公开的收藏夹", error.Message);
+    }
+
     [Fact]
     public async Task LaterPageFailure_DoesNotStartVideoExpansion()
     {

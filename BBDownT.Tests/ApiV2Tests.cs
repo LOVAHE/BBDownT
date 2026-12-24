@@ -74,6 +74,7 @@ public class ApiV2Tests
             --skip-cover
             --work-dir /elsewhere
             --file-pattern <bvid>
+            --multi-file-pattern /elsewhere/<bvid>
             """);
         var rootCommand = CommandLineInvoker.GetRootCommand(_ => Task.CompletedTask);
         rootCommand.Subcommands.Add(new Command("serve") { new Option<string>("--listen") });
@@ -98,6 +99,7 @@ public class ApiV2Tests
             Assert.False(request.Interactive);
             Assert.False(request.OnlyShowInfo);
             Assert.True(request.SkipCover);
+            Assert.Equal("", request.MultiFilePattern);
         });
         Assert.Equal(("custom.example.test", "<bvid>", true), (inherited.UposHost, inherited.FilePattern, inherited.SkipSubtitle));
         Assert.Equal(("ali", "<aid>", false), (overridden.UposHost, overridden.FilePattern, overridden.SkipSubtitle));

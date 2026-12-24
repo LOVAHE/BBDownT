@@ -33,8 +33,9 @@ public class FavListFetcher : IFetcher
         {
             var favListApi = $"https://api.bilibili.com/x/v3/fav/folder/created/list-all?up_mid={mid}";
             using var folders = JsonDocument.Parse(await fetch(favListApi));
-            var folderList = BilibiliApi.ReadPayload(folders.RootElement, T("获取收藏夹列表", "Fetching favorites folders"));
-            if (!folderList.TryGetProperty("list", out var list) || list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
+            BilibiliApi.ThrowIfError(folders.RootElement, T("获取收藏夹列表", "Fetching favorites folders"));
+            if (!folders.RootElement.TryGetProperty("data", out var folderList) || folderList.ValueKind != JsonValueKind.Object
+                || !folderList.TryGetProperty("list", out var list) || list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
                 throw new InvalidOperationException(T("该用户没有公开的收藏夹", "This user has no public favorites"));
             favId = list[0].GetProperty("id").ToString();
         }

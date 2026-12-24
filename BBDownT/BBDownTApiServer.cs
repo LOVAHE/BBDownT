@@ -385,7 +385,7 @@ public class BBDownTApiServer
             || option.AddDfnSubfix || option.NoPaddingPageNum || option.BandwithAscending;
     }
 
-    private static bool HasUnsafeOutputPattern(string? pattern)
+    internal static bool HasUnsafeOutputPattern(string? pattern)
     {
         if (string.IsNullOrWhiteSpace(pattern))
         {

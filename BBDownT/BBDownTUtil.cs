@@ -627,7 +627,7 @@ static partial class BBDownTUtil
     private static partial Regex SsRegex();
     [GeneratedRegex(@"space\.bilibili\.com/(\d+)")]
     private static partial Regex UidRegex();
-    [GeneratedRegex("bangumi/media/(md\\d+)")]
+    [GeneratedRegex("bangumi/media/md(\\d+)")]
     private static partial Regex BangumiMdRegex();
     [GeneratedRegex(@"window.__INITIAL_STATE__=([\s\S].*?);\(function\(\)")]
     private static partial Regex StateRegex();
