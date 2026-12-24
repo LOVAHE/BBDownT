@@ -118,7 +118,7 @@ partial class Program
             await ApplySkipSegmentsAsync();
 
             if (Config.DEBUG_LOG)
-                File.WriteAllText(ResolveArtifact($"debug_{DateTime.Now:yyyyMMddHHmmssfff}.json"), parsedResult.WebJsonString);
+                File.WriteAllText(ResolveArtifact($"debug_{DateTime.Now:yyyyMMddHHmmssfff}.json"), RedactSensitiveText(parsedResult.WebJsonString));
 
             DownloadPageOutcome outcome;
             if ((parsedResult.VideoTracks.Any() || parsedResult.AudioTracks.Any()) && !parsedResult.Clips.Any())

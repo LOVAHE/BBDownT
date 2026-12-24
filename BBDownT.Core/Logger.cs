@@ -144,8 +144,15 @@ public static class Logger
         new("(?i)(\"(?:Cookie|AccessToken|authorization|refresh_token|access_token|access_key|ac_time_value|SESSDATA|bili_jct)\"\\s*:\\s*\")[^\"]+", RegexOptions.Compiled),
         new("(?i)(://[^/\\s:@\"]+:)[^@\\s/\"]+(?=@)", RegexOptions.Compiled),
         new("(?i)((?:AccessToken|Authorization)\\s*=\\s*)[^;\\s&]+", RegexOptions.Compiled),
-        new("(?i)(identify_v1\\s+)[^\\s,\";]+", RegexOptions.Compiled)
+        new("(?i)(identify_v1\\s+)[^\\s,\";]+", RegexOptions.Compiled),
+        new("(?i)((?:[?&]|\\\\u0026)(?:oi|mid|buvid|upsig|hdnts)=)[^&\\\\\\s\"'<>]+", RegexOptions.Compiled),
+        new("(\"ip_info\"\\s*:\\s*\\{)[^}]+", RegexOptions.Compiled),
+        new("(\"ip_region\"\\s*:\\s*\")[^\"]+", RegexOptions.Compiled)
     ];
+
+    private static readonly Regex AccountResponse = new("\"isLogin\"\\s*:\\s*true|\"login_mid\"", RegexOptions.Compiled);
+    private static readonly Regex AccountFields = new(
+        "(\"(?:mid|login_mid|login_mid_hash|name|uname|face)\"\\s*:\\s*)(?:\"(?:[^\"\\\\]|\\\\.)+\"|[1-9][0-9]*)", RegexOptions.Compiled);
 
     public static string RedactSensitiveText(object? text)
     {
@@ -154,7 +161,7 @@ public static class Logger
         {
             value = pattern.Replace(value, "$1<redacted>");
         }
-        return value;
+        return AccountResponse.IsMatch(value) ? AccountFields.Replace(value, "$1\"<redacted>\"") : value;
     }
 
     public static bool MuteInfo { get; set; }
