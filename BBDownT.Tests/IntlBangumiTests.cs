@@ -27,7 +27,7 @@ public class IntlBangumiTests
         using var document = JsonDocument.Parse(response.ToJsonString());
         var result = new ParsedResult();
 
-        PlayResponseMapper.MapIntlWeb(document.RootElement.GetProperty("data").GetProperty("playurl"), result, _ => false);
+        PlayResponseMapper.MapIntlWeb(document.RootElement.GetProperty("data").GetProperty("playurl"), result);
 
         var video = Assert.Single(result.VideoTracks);
         Assert.Equal("80", video.id);
@@ -176,7 +176,6 @@ public class IntlBangumiTests
         Assert.Equal("https://example.test/horizontal.jpg", result.Pic);
         Assert.True(result.IsBangumi);
         Assert.True(result.IsBangumiEnd);
-        Assert.False(result.IsCheese);
         Assert.Equal("2", result.Index);
         Assert.Equal(new[] { "13287667", "13287745", "13287800" }, result.PagesInfo.Select(page => page.epid));
         Assert.Equal(new[] { 1, 2, 3 }, result.PagesInfo.Select(page => page.index));
@@ -379,8 +378,7 @@ public class IntlBangumiTests
         using var document = JsonDocument.Parse(response.ToJsonString());
         var result = new ParsedResult();
 
-        PlayResponseMapper.MapIntlWeb(document.RootElement.GetProperty("data").GetProperty("playurl"), result,
-            url => url.Contains(":448"));
+        PlayResponseMapper.MapIntlWeb(document.RootElement.GetProperty("data").GetProperty("playurl"), result);
 
         Assert.Equal("https://backup.test/video.m4s", Assert.Single(result.VideoTracks).baseUrl);
         Assert.Equal("https://cdn.test/audio.m4s", Assert.Single(result.AudioTracks).baseUrl);
@@ -436,7 +434,7 @@ public class IntlBangumiTests
             ]}}
             """);
 
-        var result = SubUtil.MergeSubtitleSources([source], "intl_13287667", "");
+        var result = SubUtil.MergeSubtitles(source, "intl_13287667", "");
 
         Assert.Equal(3, result.Count);
         Assert.Equal(new[] { "en", "en", "th" }, result.Select(subtitle => subtitle.lan));
@@ -462,7 +460,7 @@ public class IntlBangumiTests
             }}
             """);
 
-        var result = SubUtil.MergeSubtitleSources([source], "intl_13287667", "");
+        var result = SubUtil.MergeSubtitles(source, "intl_13287667", "");
 
         Assert.Equal(new[] { "https://cdn.test/en.ass", "https://cdn.test/en.json" }, result.Select(subtitle => subtitle.url));
         Assert.EndsWith(".ass", result[0].path);

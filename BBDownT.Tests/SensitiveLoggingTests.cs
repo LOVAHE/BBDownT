@@ -37,6 +37,16 @@ public class SensitiveLoggingTests
     }
 
     [Fact]
+    public void LoggerRedaction_KeepsTheTextBetweenSeveralSecretsOnOneLine()
+    {
+        var log = Logger.RedactSensitiveText("SESSDATA=a; bili_jct=b; dedeuserid=c; ac_time_value=d"
+            + " refresh_token=e&qn=127&access_token=f&access_key=g=access_token=h, next");
+
+        Assert.Equal("SESSDATA=<redacted>; bili_jct=<redacted>; dedeuserid=<redacted>; ac_time_value=<redacted>"
+            + " refresh_token=<redacted>&qn=127&access_token=<redacted>&access_key=<redacted> next", log);
+    }
+
+    [Fact]
     public void SanitizeText_RedactsSecretsEmbeddedInDiagnostics()
     {
         var diagnostic = "option --cookie SESSDATA=secret-value --api-token:secret-value is invalid";

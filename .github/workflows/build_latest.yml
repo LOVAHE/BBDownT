@@ -61,6 +61,7 @@ jobs:
           New-Item -ItemType Directory -Force release-assets | Out-Null
           Copy-Item artifact/BBDownT.exe release-assets/BBDownT_win-x64.exe
           Copy-Item artifact-arm64/BBDownT.exe release-assets/BBDownT_win-arm64.exe
+          Get-ChildItem release-assets | ForEach-Object { "- $($_.Name) $($_.Length)" } >> $env:GITHUB_STEP_SUMMARY
 
       - name: Smoke test
         shell: pwsh
@@ -136,6 +137,7 @@ jobs:
           cp artifact/BBDownT release-assets/BBDownT_linux-x64
           cp artifact-arm64/BBDownT release-assets/BBDownT_linux-arm64
           chmod +x release-assets/BBDownT_linux-x64 release-assets/BBDownT_linux-arm64
+          (cd release-assets && for file in *; do echo "- $file $(wc -c < "$file")"; done) >> "$GITHUB_STEP_SUMMARY"
 
       - name: Smoke test
         run: |
@@ -172,6 +174,7 @@ jobs:
           cp artifact/BBDownT release-assets/BBDownT_osx-x64
           cp artifact-arm64/BBDownT release-assets/BBDownT_osx-arm64
           chmod +x release-assets/BBDownT_osx-x64 release-assets/BBDownT_osx-arm64
+          (cd release-assets && stat -f '- %N %z' *) >> "$GITHUB_STEP_SUMMARY"
 
       - name: Smoke test
         run: |

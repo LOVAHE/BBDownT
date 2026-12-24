@@ -1,64 +1,70 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using BBDownT.Core.Entity;
 using BBDownT.Core.Util;
 using static BBDownT.Core.Entity.Entity;
+using static BBDownT.Core.Util.JsonFields;
 
 namespace BBDownT.Core;
 
-internal static class PlayResponseMapper
+internal static partial class PlayResponseMapper
 {
     // Current BiliBili WEB and yt-dlp's BiliIntl extractor both consume
     // playurl.video[].video_resource and playurl.audio_resource[].
-    internal static void MapIntlWeb(JsonElement playurl, ParsedResult result, Func<string, bool> isExcludedUrl)
+    internal static void MapIntlWeb(JsonElement playurl, ParsedResult result)
     {
         var duration = playurl.TryGetProperty("duration", out var time) ? (int)(time.GetDouble() / 1000) : 0;
-        if (playurl.TryGetProperty("video", out var streams) && streams.ValueKind == JsonValueKind.Array)
+        if (TryGet(playurl, "video", JsonValueKind.Array, out var streams))
         {
             foreach (var stream in streams.EnumerateArray())
             {
-                if (!stream.TryGetProperty("video_resource", out var resource) || resource.ValueKind != JsonValueKind.Object
+                if (!TryGet(stream, "video_resource", JsonValueKind.Object, out var resource)
                     || ReadText(resource, "url").Length == 0) continue;
+                TryGet(stream, "stream_info", JsonValueKind.Object, out var info);
                 var quality = ReadText(resource, "quality");
-                var description = stream.TryGetProperty("stream_info", out var info) && info.ValueKind == JsonValueKind.Object
-                    ? ReadText(info, "desc_words") : "";
-                if (quality.Length == 0 && info.ValueKind == JsonValueKind.Object) quality = ReadText(info, "quality");
-                var video = new Video
+                if (quality.Length == 0) quality = ReadText(info, "quality");
+                var urls = ReadUrls(resource, "url");
+                AddUnique(result.VideoTracks, new Video
                 {
                     id = quality,
-                    dfn = IntlQualityLabel(quality, description),
+                    dfn = IntlQualityLabel(quality, ReadText(info, "desc_words")),
                     dur = duration,
-                    baseUrl = SelectPreferredUrl(resource, isExcludedUrl, "url"),
-                    urls = ReadUrls(resource, "url"),
+                    baseUrl = SelectPreferredUrl(urls),
+                    urls = urls,
                     bandwith = (long)(ReadNumber(resource, "bandwidth") / 1000),
                     codecs = ReadIntlVideoCodec(resource),
                     size = ReadNumber(resource, "size"),
                     res = resource.TryGetProperty("width", out var width) && resource.TryGetProperty("height", out var height)
                         ? $"{width}x{height}" : "",
                     fps = ReadText(resource, "frame_rate")
-                };
-                if (!result.VideoTracks.Contains(video)) result.VideoTracks.Add(video);
+                });
             }
         }
-        if (playurl.TryGetProperty("audio_resource", out var audios) && audios.ValueKind == JsonValueKind.Array)
+        if (TryGet(playurl, "audio_resource", JsonValueKind.Array, out var audios))
         {
             foreach (var resource in audios.EnumerateArray())
             {
-                if (resource.ValueKind != JsonValueKind.Object || ReadText(resource, "url").Length == 0) continue;
+                if (ReadText(resource, "url").Length == 0) continue;
                 var id = ReadText(resource, "quality");
                 if (id.Length == 0) id = ReadText(resource, "id");
-                var audio = new Audio
+                var urls = ReadUrls(resource, "url");
+                AddUnique(result.AudioTracks, new Audio
                 {
                     id = id,
                     dfn = id,
                     dur = duration,
-                    baseUrl = SelectPreferredUrl(resource, isExcludedUrl, "url"),
-                    urls = ReadUrls(resource, "url"),
+                    baseUrl = SelectPreferredUrl(urls),
+                    urls = urls,
                     bandwith = (long)(ReadNumber(resource, "bandwidth") / 1000),
                     codecs = NormalizeAudioCodec(ReadText(resource, "codecs"))
-                };
-                if (!result.AudioTracks.Contains(audio)) result.AudioTracks.Add(audio);
+                });
             }
         }
+    }
+
+    private static void AddUnique<T>(List<T> tracks, T track)
+    {
+        if (!tracks.Contains(track)) tracks.Add(track);
     }
 
     private static string IntlQualityLabel(string quality, string apiLabel)
@@ -67,12 +73,6 @@ internal static class PlayResponseMapper
         apiLabel = apiLabel.Trim();
         return apiLabel.Length > 0 ? apiLabel : quality;
     }
-
-    private static string ReadText(JsonElement node, string property)
-        => node.TryGetProperty(property, out var value) && value.ValueKind != JsonValueKind.Null ? value.ToString() : "";
-
-    private static double ReadNumber(JsonElement node, string property)
-        => node.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetDouble() : 0;
 
     private static string ReadIntlVideoCodec(JsonElement resource)
     {
@@ -85,70 +85,37 @@ internal static class PlayResponseMapper
         return "UNKNOWN";
     }
 
-    internal static void MapIntl(
-        JsonElement documentRoot,
-        ParsedResult parsedResult,
-        Func<string, bool> isExcludedUrl,
-        int? maximumQuality = null)
+    internal static void MapIntl(JsonElement documentRoot, ParsedResult parsedResult, int? maximumQuality = null)
     {
         var videoInfo = documentRoot.GetProperty("data").GetProperty("video_info");
         var duration = videoInfo.GetProperty("timelength").GetInt32() / 1000;
         foreach (var stream in videoInfo.GetProperty("stream_list").EnumerateArray())
         {
-            if (!stream.TryGetProperty("dash_video", out var dashVideo)
+            if (!TryGet(stream, "dash_video", JsonValueKind.Object, out var dashVideo)
                 || string.IsNullOrEmpty(dashVideo.GetProperty("base_url").ToString()))
             {
                 continue;
             }
-            var videoId = stream.GetProperty("stream_info").GetProperty("quality").ToString();
+            var streamInfo = stream.GetProperty("stream_info");
+            var videoId = streamInfo.GetProperty("quality").ToString();
             // App responses may list login/Premium tiers with URLs even when
             // the server grants a lower quality to the current credentials.
             if (maximumQuality is not null && int.TryParse(videoId, out var quality) && quality > maximumQuality)
                 continue;
-            var streamInfo = stream.GetProperty("stream_info");
-            var video = new Video
-            {
-                dur = duration,
-                id = videoId,
-                dfn = IntlQualityLabel(videoId, ReadText(streamInfo, "description")),
-                bandwith = Convert.ToInt64(dashVideo.GetProperty("bandwidth").ToString()) / 1000,
-                baseUrl = SelectPreferredUrl(dashVideo, isExcludedUrl),
-                urls = ReadUrls(dashVideo),
-                codecs = GetVideoCodec(dashVideo.GetProperty("codecid").ToString()),
-                size = dashVideo.TryGetProperty("size", out var sizeNode)
-                    ? Convert.ToDouble(sizeNode.ToString())
-                    : 0
-            };
-            if (!parsedResult.VideoTracks.Contains(video))
-            {
-                parsedResult.VideoTracks.Add(video);
-            }
+            AddUnique(parsedResult.VideoTracks, MapVideo(dashVideo, duration, videoId,
+                IntlQualityLabel(videoId, ReadText(streamInfo, "description"))));
         }
 
         foreach (var node in videoInfo.GetProperty("dash_audio").EnumerateArray())
         {
-            var audioId = node.GetProperty("id").ToString();
-            var audio = new Audio
-            {
-                id = audioId,
-                dfn = audioId,
-                dur = duration,
-                bandwith = Convert.ToInt64(node.GetProperty("bandwidth").ToString()) / 1000,
-                baseUrl = SelectPreferredUrl(node, isExcludedUrl),
-                urls = ReadUrls(node),
-                codecs = "M4A"
-            };
-            if (!parsedResult.AudioTracks.Contains(audio))
-            {
-                parsedResult.AudioTracks.Add(audio);
-            }
+            AddUnique(parsedResult.AudioTracks, MapAudio(node, duration, "M4A"));
         }
     }
 
     internal static int GetDurationSeconds(JsonElement root)
     {
         var duration = 0;
-        if (TryGetDash(root, out var dash)
+        if (TryGet(root, "dash", JsonValueKind.Object, out var dash)
             && dash.TryGetProperty("duration", out var dashDuration)
             && dashDuration.TryGetInt32(out var durationSeconds))
         {
@@ -164,8 +131,8 @@ internal static class PlayResponseMapper
 
     internal static HashSet<int> GetUnwatermarkedQualities(JsonElement root)
     {
-        if (!root.TryGetProperty("accept_quality", out var qualities) || qualities.ValueKind != JsonValueKind.Array
-            || !root.TryGetProperty("accept_watermark", out var watermarks) || watermarks.ValueKind != JsonValueKind.Array)
+        if (!TryGet(root, "accept_quality", JsonValueKind.Array, out var qualities)
+            || !TryGet(root, "accept_watermark", JsonValueKind.Array, out var watermarks))
         {
             return [];
         }
@@ -182,12 +149,10 @@ internal static class PlayResponseMapper
         int duration,
         bool tvApi,
         bool appApi,
-        Func<string, bool> isExcludedUrl,
         int aboveQuality = 0)
     {
-        if (!TryGetDash(root, out var dash)
-            || !dash.TryGetProperty("video", out var video)
-            || video.ValueKind != JsonValueKind.Array)
+        if (!TryGet(root, "dash", JsonValueKind.Object, out var dash)
+            || !TryGet(dash, "video", JsonValueKind.Array, out var video))
         {
             return;
         }
@@ -196,28 +161,13 @@ internal static class PlayResponseMapper
         {
             var videoId = node.GetProperty("id").ToString();
             if (Convert.ToInt32(videoId) <= aboveQuality) continue;
-            var mappedVideo = new Video
-            {
-                dur = duration,
-                id = videoId,
-                dfn = Config.qualitys.GetValueOrDefault(videoId, videoId),
-                bandwith = Convert.ToInt64(node.GetProperty("bandwidth").ToString()) / 1000,
-                baseUrl = SelectPreferredUrl(node, isExcludedUrl),
-                urls = ReadUrls(node),
-                codecs = GetVideoCodec(node.GetProperty("codecid").ToString()),
-                size = node.TryGetProperty("size", out var sizeNode)
-                    ? Convert.ToDouble(sizeNode.ToString())
-                    : 0
-            };
+            var mappedVideo = MapVideo(node, duration, videoId, Config.qualitys.GetValueOrDefault(videoId, videoId));
             if (!tvApi && !appApi)
             {
                 mappedVideo.res = node.GetProperty("width") + "x" + node.GetProperty("height");
                 mappedVideo.fps = node.GetProperty("frame_rate").ToString();
             }
-            if (!parsedResult.VideoTracks.Contains(mappedVideo))
-            {
-                parsedResult.VideoTracks.Add(mappedVideo);
-            }
+            AddUnique(parsedResult.VideoTracks, mappedVideo);
         }
     }
 
@@ -230,65 +180,53 @@ internal static class PlayResponseMapper
         string cid,
         bool tvApi,
         bool appApi,
-        bool bangumi,
-        Func<string, bool> isExcludedUrl)
+        bool bangumi)
     {
-        if (!TryGetDash(root, out var dash))
+        if (!TryGet(root, "dash", JsonValueKind.Object, out var dash))
         {
             return;
         }
         var audio = new List<JsonElement>();
-        var hasRegularAudio = dash.TryGetProperty("audio", out var regularAudio)
-            && regularAudio.ValueKind == JsonValueKind.Array;
-        if (hasRegularAudio)
+        if (TryGet(dash, "audio", JsonValueKind.Array, out var regularAudio))
         {
             audio.AddRange(regularAudio.EnumerateArray());
-        }
-        if (hasRegularAudio
-            && !tvApi
-            && dash.TryGetProperty("dolby", out var dolby)
-            && dolby.ValueKind == JsonValueKind.Object
-            && dolby.TryGetProperty("audio", out var dolbyAudio)
-            && dolbyAudio.ValueKind == JsonValueKind.Array)
-        {
-            audio.AddRange(dolbyAudio.EnumerateArray());
-        }
-        if (hasRegularAudio
-            && !tvApi
-            && dash.TryGetProperty("flac", out var flac)
-            && flac.ValueKind == JsonValueKind.Object
-            && flac.TryGetProperty("audio", out var flacAudio)
-            && flacAudio.ValueKind == JsonValueKind.Object)
-        {
-            audio.Add(flacAudio);
+            if (!tvApi
+                && TryGet(dash, "dolby", JsonValueKind.Object, out var dolby)
+                && TryGet(dolby, "audio", JsonValueKind.Array, out var dolbyAudio))
+            {
+                audio.AddRange(dolbyAudio.EnumerateArray());
+            }
+            if (!tvApi
+                && TryGet(dash, "flac", JsonValueKind.Object, out var flac)
+                && TryGet(flac, "audio", JsonValueKind.Object, out var flacAudio))
+            {
+                audio.Add(flacAudio);
+            }
         }
 
         foreach (var node in audio)
         {
-            parsedResult.AudioTracks.Add(MapAudio(node, duration, isExcludedUrl, normalizeCodec: true));
+            parsedResult.AudioTracks.Add(MapAudio(node, duration, NormalizeAudioCodec(node.GetProperty("codecs").ToString())));
         }
 
         if (!appApi
             || !bangumi
-            || !documentRoot.TryGetProperty("dubbing_info", out var dubbingInfo)
-            || !dubbingInfo.TryGetProperty("background_audio", out var backgroundAudio)
-            || backgroundAudio.ValueKind != JsonValueKind.Array
-            || !dubbingInfo.TryGetProperty("role_audio_list", out var roleAudio)
-            || roleAudio.ValueKind != JsonValueKind.Array)
+            || !TryGet(documentRoot, "dubbing_info", JsonValueKind.Object, out var dubbingInfo)
+            || !TryGet(dubbingInfo, "background_audio", JsonValueKind.Array, out var backgroundAudio)
+            || !TryGet(dubbingInfo, "role_audio_list", JsonValueKind.Array, out var roleAudio))
         {
             return;
         }
 
         foreach (var node in backgroundAudio.EnumerateArray())
         {
-            parsedResult.BackgroundAudioTracks.Add(
-                MapAudio(node, duration, isExcludedUrl, normalizeCodec: false));
+            parsedResult.BackgroundAudioTracks.Add(MapAudio(node, duration, node.GetProperty("codecs").ToString()));
         }
         foreach (var role in roleAudio.EnumerateArray())
         {
             var roleAudioTracks = role.GetProperty("audio")
                 .EnumerateArray()
-                .Select(node => MapAudio(node, duration, isExcludedUrl, normalizeCodec: false))
+                .Select(node => MapAudio(node, duration, node.GetProperty("codecs").ToString()))
                 .ToList();
             parsedResult.RoleAudioList.Add(new AudioMaterialInfo
             {
@@ -326,7 +264,7 @@ internal static class PlayResponseMapper
                 .Where(qn => !string.IsNullOrEmpty(qn)));
         }
 
-        var video = new Video
+        AddUnique(parsedResult.VideoTracks, new Video
         {
             id = quality,
             dfn = Config.qualitys.GetValueOrDefault(quality, quality),
@@ -334,20 +272,12 @@ internal static class PlayResponseMapper
             codecs = GetVideoCodec(videoCodecid),
             dur = (int)length / 1000,
             size = size
-        };
-        if (!parsedResult.VideoTracks.Contains(video))
-        {
-            parsedResult.VideoTracks.Add(video);
-        }
+        });
     }
 
     internal static void MapClipInfo(JsonElement root, ParsedResult parsedResult)
     {
-        if (!root.TryGetProperty("clip_info_list", out var clipList)
-            || clipList.ValueKind != JsonValueKind.Array)
-        {
-            return;
-        }
+        if (!TryGet(root, "clip_info_list", JsonValueKind.Array, out var clipList)) return;
 
         parsedResult.ExtraPoints.AddRange(clipList.EnumerateArray().Select(clip => new ViewPoint
         {
@@ -398,29 +328,38 @@ internal static class PlayResponseMapper
     }
 
     internal static bool HasDashAudio(JsonElement root)
+        => TryGet(root, "dash", JsonValueKind.Object, out var dash)
+            && TryGet(dash, "audio", JsonValueKind.Array, out _);
+
+    private static Video MapVideo(JsonElement node, int duration, string id, string label)
     {
-        return TryGetDash(root, out var dash)
-            && dash.TryGetProperty("audio", out var audio)
-            && audio.ValueKind == JsonValueKind.Array;
+        var urls = ReadUrls(node);
+        return new Video
+        {
+            dur = duration,
+            id = id,
+            dfn = label,
+            bandwith = Convert.ToInt64(node.GetProperty("bandwidth").ToString()) / 1000,
+            baseUrl = SelectPreferredUrl(urls),
+            urls = urls,
+            codecs = GetVideoCodec(node.GetProperty("codecid").ToString()),
+            size = node.TryGetProperty("size", out var size) ? Convert.ToDouble(size.ToString()) : 0
+        };
     }
 
-    private static Audio MapAudio(
-        JsonElement node,
-        int duration,
-        Func<string, bool> isExcludedUrl,
-        bool normalizeCodec)
+    private static Audio MapAudio(JsonElement node, int duration, string codec)
     {
         var audioId = node.GetProperty("id").ToString();
-        var codec = node.GetProperty("codecs").ToString();
+        var urls = ReadUrls(node);
         return new Audio
         {
             id = audioId,
             dfn = audioId,
             dur = duration,
             bandwith = Convert.ToInt64(node.GetProperty("bandwidth").ToString()) / 1000,
-            baseUrl = SelectPreferredUrl(node, isExcludedUrl),
-            urls = ReadUrls(node),
-            codecs = normalizeCodec ? NormalizeAudioCodec(codec) : codec
+            baseUrl = SelectPreferredUrl(urls),
+            urls = urls,
+            codecs = codec
         };
     }
 
@@ -435,28 +374,19 @@ internal static class PlayResponseMapper
         };
     }
 
-    private static string SelectPreferredUrl(JsonElement node, Func<string, bool> isExcludedUrl, string urlProperty = "base_url")
-    {
-        var urls = ReadUrls(node, urlProperty);
-        return urls.FirstOrDefault(url => !isExcludedUrl(url), urls[0]);
-    }
+    private static string SelectPreferredUrl(List<string> urls)
+        => urls.FirstOrDefault(url => !BaseUrlRegex().IsMatch(url), urls[0]);
 
     internal static List<string> ReadUrls(JsonElement node, string urlProperty = "base_url")
     {
         var urls = new List<string> { node.GetProperty(urlProperty).ToString() };
-        if (node.TryGetProperty("backup_url", out var backupUrl)
-            && backupUrl.ValueKind == JsonValueKind.Array)
+        if (TryGet(node, "backup_url", JsonValueKind.Array, out var backupUrl))
         {
             urls.AddRange(backupUrl.EnumerateArray().Select(item => item.ToString()));
         }
         return urls;
     }
 
-    private static bool TryGetDash(JsonElement root, out JsonElement dash)
-    {
-        dash = default;
-        return root.ValueKind == JsonValueKind.Object
-            && root.TryGetProperty("dash", out dash)
-            && dash.ValueKind == JsonValueKind.Object;
-    }
+    [GeneratedRegex("http.*:\\d+")]
+    private static partial Regex BaseUrlRegex();
 }

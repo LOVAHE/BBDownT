@@ -38,6 +38,23 @@ public class DanmakuUtilTests
         Assert.Equal([false, true, false], danmakus.Select(d => d.IsAdvanced));
     }
 
+    [Theory]
+    [InlineData("<i><d p=\"P\">一</d><d p=\"P\">二</d><d p=\"P\"/><d p=\"P\">三</d></i>", new[] { "一", "二", "", "三" })]
+    [InlineData("<i><d p=\"P\"><![CDATA[a<b>]]>&amp;c</d></i>", new[] { "a<b>&c" })]
+    [InlineData("<i><d p=\"P\">外<b>内<d p=\"P\">深</d></b><!--注释-->尾</d><d p=\"P\"> </d></i>", new[] { "外内深尾", "" })]
+    [InlineData("<i><d p=\"1,2\">短</d><d>无</d><x><d p=\"P\">深</d></x><d p=\"P\">一</d></i>", new[] { "一" })]
+    [InlineData("<x><d p=\"P\">一</d></x>", new string[0])]
+    [InlineData("<i><d p=\"P\">一</d><d p=\"P\">二</i>", null)]
+    [InlineData("<i><d p=\"P\">一</d></i><i/>", null)]
+    [InlineData("", null)]
+    public void Xml_KeepsOnlyCompleteRootEntriesAndRejectsMalformedDocuments(string xml, string[]? expected)
+    {
+        using var files = new MediaTestDirectory();
+        var path = files.Write("danmaku.xml", xml.Replace("\"P\"", "\"1,1,25,16777215,0,0,abc,1\""));
+
+        Assert.Equal(expected, DanmakuUtil.ParseXml(path)?.Select(danmaku => danmaku.Content));
+    }
+
     [Fact]
     public async Task Ass_SkipsScriptedDanmakuAndEscapesText()
     {

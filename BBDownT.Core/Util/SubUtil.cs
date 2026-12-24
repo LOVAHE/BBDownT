@@ -373,39 +373,26 @@ public static partial class SubUtil
         return MapProtoSubtitles(reply.Subtitle);
     }
 
-    internal static List<Subtitle> MergeSubtitleSources(IEnumerable<IEnumerable<Subtitle>?> sources, string aid, string cid)
+    internal static List<Subtitle> MergeSubtitles(IEnumerable<Subtitle> subtitles, string aid, string cid)
     {
         var result = new List<Subtitle>();
         var seenIds = new HashSet<string>(StringComparer.Ordinal);
         var seenUrls = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var source in sources)
+        foreach (var subtitle in subtitles)
         {
-            if (source == null)
-                continue;
-            foreach (var subtitle in source)
+            try
             {
-                try
-                {
-                    subtitle.url = SubtitleUrlResolver.Normalize(subtitle.url);
-                }
-                catch (FormatException ex)
-                {
-                    LogWarn(T($"字幕 {subtitle.lan} 的下载地址无法解析：{ex.Message}", $"Couldn't resolve the download URL for subtitle {subtitle.lan}: {ex.Message}"));
-                    continue;
-                }
-                if (!IsUsableSubtitle(subtitle))
-                    continue;
-                bool duplicateId = !string.IsNullOrEmpty(subtitle.id) && seenIds.Contains(subtitle.id);
-                bool duplicateUrl = seenUrls.Contains(subtitle.url);
-                if (duplicateId || duplicateUrl)
-                {
-                    continue;
-                }
-                if (!string.IsNullOrEmpty(subtitle.id))
-                    seenIds.Add(subtitle.id);
-                seenUrls.Add(subtitle.url);
-                result.Add(subtitle);
+                subtitle.url = SubtitleUrlResolver.Normalize(subtitle.url);
             }
+            catch (FormatException ex)
+            {
+                LogWarn(T($"字幕 {subtitle.lan} 的下载地址无法解析：{ex.Message}", $"Couldn't resolve the download URL for subtitle {subtitle.lan}: {ex.Message}"));
+                continue;
+            }
+            if (!IsUsableSubtitle(subtitle) || seenUrls.Contains(subtitle.url)) continue;
+            if (!string.IsNullOrEmpty(subtitle.id) && !seenIds.Add(subtitle.id)) continue;
+            seenUrls.Add(subtitle.url);
+            result.Add(subtitle);
         }
         AssignSubtitlePaths(result, aid, cid);
         return result;
@@ -427,13 +414,8 @@ public static partial class SubUtil
         }).ToList();
     }
 
-    private static bool HasUsableSubtitle(IEnumerable<Subtitle>? subtitles)
-    {
-        return subtitles?.Any(IsUsableSubtitle) == true;
-    }
-
     private static bool IsUsableSubtitle(Subtitle subtitle) => !string.IsNullOrWhiteSpace(subtitle.lan)
-        && Uri.TryCreate(SubtitleUrlResolver.Normalize(subtitle.url), UriKind.Absolute, out var uri)
+        && Uri.TryCreate(subtitle.url, UriKind.Absolute, out var uri)
         && uri.Scheme is "http" or "https";
 
     private static void AssignSubtitlePaths(IList<Subtitle> subtitles, string aid, string cid)
@@ -475,7 +457,8 @@ public static partial class SubUtil
         if (string.IsNullOrWhiteSpace(epId)) return [];
 
         var (first, firstError) = await TryGetIntlSubtitlesAsync(() => GetIntlSubtitlesFromApi1Async(epId, fetch), 1);
-        if (HasUsableSubtitle(first)) return MergeSubtitleSources([first], aid, cid);
+        var subtitles = MergeSubtitles(first ?? [], aid, cid);
+        if (subtitles.Count > 0) return subtitles;
         var (second, secondError) = await TryGetIntlSubtitlesAsync(() => GetIntlSubtitlesFromApi2Async(epId, fetch), 2);
         if (firstError is not null && second is null)
         {
@@ -485,7 +468,7 @@ public static partial class SubUtil
         }
         if (secondError is not null)
             LogWarn(T($"国际站备用字幕接口请求失败：{ErrorText.Describe(secondError)}", $"The international fallback subtitle API failed: {ErrorText.Describe(secondError)}"));
-        return MergeSubtitleSources([first, second], aid, cid);
+        return MergeSubtitles(second ?? [], aid, cid);
     }
 
     private static async Task<(List<Subtitle>? Subtitles, Exception? Error)> TryGetIntlSubtitlesAsync(
@@ -508,7 +491,7 @@ public static partial class SubUtil
         Func<TimeSpan, Task>? delay = null)
     {
         var source = await GetSubtitlesFromWebApiAsync(aid, cid, client, delay);
-        var subtitles = MergeSubtitleSources([source], aid, cid);
+        var subtitles = MergeSubtitles(source, aid, cid);
         if (subtitles.Count == 0)
             LogWarn(T("未找到可用字幕，可能需要登录或该视频没有字幕", "No subtitles found. You may need to log in, or the video has none"));
         return subtitles;

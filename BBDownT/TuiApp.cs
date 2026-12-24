@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 using BBDownT.Core;
 using BBDownT.Core.Entity;
 using BBDownT.Core.Util;
-using Spectre.Console;
+using static BBDownT.Ansi;
 using static BBDownT.Core.Entity.Entity;
 using static BBDownT.Core.UiText;
 
@@ -27,7 +27,7 @@ internal static partial class TuiApp
 
     internal static async Task<int> RunAsync()
     {
-        _ = AnsiConsole.Console.Profile;
+        Detect();
         terminal = Console.Out;
         RouteConsole();
         Active = true;
@@ -52,7 +52,7 @@ internal static partial class TuiApp
     private static async Task LoginAsync(Func<CancellationToken, Task<int>> login)
     {
         foreach (var line in Wrap(T("用 B 站 App 扫描下面的二维码登录，按 Esc 取消", "Scan the QR code below with the Bilibili app to sign in. Esc to cancel"), Math.Max(10, WindowWidth() - 3)))
-            AnsiConsole.MarkupLine($"  [{Dim}]{Esc(line)}[/]");
+            Print($"  [{Dim}]{Esc(line)}[/]");
         using var cancel = new CancellationTokenSource();
         var canceled = false;
         var watcher = Task.Run(async () =>
@@ -83,12 +83,12 @@ internal static partial class TuiApp
         ClearScreen();
         if (result == 0)
         {
-            AnsiConsole.MarkupLine($"  [green]✓[/] {Esc(T("登录成功", "Signed in"))}");
+            Print($"  [green]✓[/] {Esc(T("登录成功", "Signed in"))}");
             terminal.WriteLine();
         }
         else if (canceled)
         {
-            AnsiConsole.MarkupLine($"  [{Dim}]{Esc(T("已取消登录", "Sign-in canceled"))}[/]");
+            Print($"  [{Dim}]{Esc(T("已取消登录", "Sign-in canceled"))}[/]");
             terminal.WriteLine();
         }
         else Fail(T("登录", "Sign in"), T("没有完成登录：二维码已过期或接口出错，请重试", "Sign-in didn't finish: the QR code expired or the API failed. Try again"));
@@ -111,7 +111,7 @@ internal static partial class TuiApp
         if (Width(login) > room) login = Fit(login, room);
         var folderRoom = room - Width(login) - 3;
         var folder = folderRoom >= 8 ? " · " + FitTail(HomePath(Directory.GetCurrentDirectory()), folderRoom) : "";
-        AnsiConsole.MarkupLine($"  [bold]BBDownT[/]  [{Dim}]{Esc(login)}{Esc(folder)}[/]");
+        Print($"  [bold]BBDownT[/]  [{Dim}]{Esc(login)}{Esc(folder)}[/]");
         terminal.WriteLine();
     }
 
@@ -364,9 +364,8 @@ internal static partial class TuiApp
             }
         };
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var log = new StringWriter();
         downloading = true;
-        var work = Quietly(() => Program.ExecuteWorkAsync(option, task), log);
+        var work = Quietly(() => Program.ExecuteWorkAsync(option, task));
         Show(false);
         var drawn = 0;
         while (!work.IsCompleted)
@@ -377,7 +376,7 @@ internal static partial class TuiApp
                 var eta = Remaining(task.Progress, task.TotalDownloadedBytes - pageStartBytes, task.DownloadSpeed);
                 lines = pages.Count == 1
                     ? ProgressLines(title, summary, task.Progress, task.DownloadSpeed, eta)
-                    : BatchLines(title, summary, states, isList, unit, task.Progress, task.DownloadSpeed, eta,
+                    : BatchLines(title, summary, states, isList, task.Progress, task.DownloadSpeed, eta,
                         estimate, task.TotalDownloadedBytes, clock.Elapsed);
             }
             drawn = Redraw(drawn, lines);
@@ -413,30 +412,24 @@ internal static partial class TuiApp
                 return;
             }
             var size = saved.Where(File.Exists).Sum(path => new FileInfo(path).Length);
-            if (states[0].Status == ItemStatus.Exists || log.ToString().Contains("已存在, 跳过下载") || log.ToString().Contains("already exists, skipping download"))
+            if (states[0].Status == ItemStatus.Exists)
             {
                 var exists = T("已存在，没有重新下载", "already exists, skipped");
-                if (Width(title) + Width(exists) + 8 <= WindowWidth() - 2)
-                    AnsiConsole.MarkupLine($"  [{Dim}]○ {Esc(title)}    {exists}[/]");
-                else
-                {
-                    AnsiConsole.MarkupLine($"  [{Dim}]○ {Esc(Fit(title, Math.Max(10, WindowWidth() - 5)))}[/]");
-                    AnsiConsole.MarkupLine($"    [{Dim}]{exists}[/]");
-                }
+                PrintResult(Width(title) + Width(exists) + 6,
+                    $"  [{Dim}]○ {Esc(title)}    {exists}[/]",
+                    $"  [{Dim}]○ {Esc(Fit(title, Math.Max(10, WindowWidth() - 5)))}[/]",
+                    $"    [{Dim}]{exists}[/]");
             }
             else
             {
                 var space = WindowWidth() - 4;
-                if (Width(title) + Width(summary) + Width(Size(size)) + 8 <= space)
-                    AnsiConsole.MarkupLine($"  [green]✓[/] {Esc(title)}  [{Accent}]{Esc(summary)}[/]  [{Dim}]{Size(size)}[/]");
-                else
-                {
-                    AnsiConsole.MarkupLine($"  [green]✓[/] {Esc(Fit(title, space - 2))}");
-                    AnsiConsole.MarkupLine($"    [{Accent}]{Esc(Fit(summary, space - Width(Size(size)) - 4))}[/]  [{Dim}]{Size(size)}[/]");
-                }
+                PrintResult(Width(title) + Width(summary) + Width(Size(size)) + 8,
+                    $"  [green]✓[/] {Esc(title)}  [{Accent}]{Esc(summary)}[/]  [{Dim}]{Size(size)}[/]",
+                    $"  [green]✓[/] {Esc(Fit(title, space - 2))}",
+                    $"    [{Accent}]{Esc(Fit(summary, space - Width(Size(size)) - 4))}[/]  [{Dim}]{Size(size)}[/]");
             }
             if ((saved.FirstOrDefault(p => Path.GetExtension(p) is ".mp4" or ".m4a") ?? saved.FirstOrDefault()) is { } path)
-                AnsiConsole.MarkupLine($"    [{Dim}]{Esc(FitTail(DisplayPath(path), Math.Max(10, WindowWidth() - 5)))}[/]");
+                Print($"    [{Dim}]{Esc(FitTail(DisplayPath(path), Math.Max(10, WindowWidth() - 5)))}[/]");
             terminal.WriteLine();
             return;
         }
@@ -454,29 +447,37 @@ internal static partial class TuiApp
         var detail = string.Join(" · ", new[] { summary, Size(total), FormatElapsed(clock.Elapsed) }
             .Where(x => x.Length > 0));
         var room = WindowWidth() - 4;
-        if (Width(title) + Width(count) + Width(detail) + 8 <= room)
-            AnsiConsole.MarkupLine($"  {mark} {Esc(title)}  [{Accent}]{count}[/]  [{Dim}]{Esc(detail)}[/]");
-        else
-        {
-            AnsiConsole.MarkupLine($"  {mark} {Esc(Fit(title, room - Width(count) - 4))}  [{Accent}]{count}[/]");
-            AnsiConsole.MarkupLine($"    [{Dim}]{Esc(Fit(detail, room - 2))}[/]");
-        }
+        PrintResult(Width(title) + Width(count) + Width(detail) + 8,
+            $"  {mark} {Esc(title)}  [{Accent}]{count}[/]  [{Dim}]{Esc(detail)}[/]",
+            $"  {mark} {Esc(Fit(title, room - Width(count) - 4))}  [{Accent}]{count}[/]",
+            $"    [{Dim}]{Esc(Fit(detail, room - 2))}[/]");
         foreach (var item in failed.Take(5))
         {
-            AnsiConsole.MarkupLine($"  [red]✗[/] {Esc(Fit(ItemTitle(item.Page, isList), Math.Max(10, WindowWidth() - 5)))}");
+            Print($"  [red]✗[/] {Esc(Fit(ItemTitle(item.Page, isList), Math.Max(10, WindowWidth() - 5)))}");
             foreach (var line in Wrap(item.Error ?? T("下载失败", "Download failed"), Math.Max(10, WindowWidth() - 5)).Take(4))
-                AnsiConsole.MarkupLine($"    [{Dim}]{Esc(line)}[/]");
+                Print($"    [{Dim}]{Esc(line)}[/]");
         }
-        if (failed.Count > 5) AnsiConsole.MarkupLine($"    [{Dim}]{T($"还有 {failed.Count - 5} 个失败", $"{failed.Count - 5} more failed")}[/]");
+        if (failed.Count > 5) Print($"    [{Dim}]{T($"还有 {failed.Count - 5} 个失败", $"{failed.Count - 5} more failed")}[/]");
         var waiting = states.Count(s => s.Status == ItemStatus.Waiting);
-        if (waiting > 0) AnsiConsole.MarkupLine($"  [{Dim}]○ {T($"剩余 {waiting} 个分P未处理", $"{waiting} remaining part(s) skipped")}[/]");
+        if (waiting > 0) Print($"  [{Dim}]○ {T($"剩余 {waiting} 个分P未处理", $"{waiting} remaining part(s) skipped")}[/]");
         var folder = saved.Select(Path.GetDirectoryName).FirstOrDefault(d => !string.IsNullOrEmpty(d));
-        if (folder is not null) AnsiConsole.MarkupLine($"    [{Dim}]{Esc(FitTail(DisplayPath(folder) + "/", Math.Max(10, WindowWidth() - 5)))}[/]");
+        if (folder is not null) Print($"    [{Dim}]{Esc(FitTail(DisplayPath(folder) + "/", Math.Max(10, WindowWidth() - 5)))}[/]");
         terminal.WriteLine();
     }
 
+    private static void PrintResult(int cells, string wide, string first, string second)
+    {
+        if (cells <= WindowWidth() - 4)
+        {
+            Print(wide);
+            return;
+        }
+        Print(first);
+        Print(second);
+    }
+
     internal static List<string> BatchLines(string title, string summary, List<ItemState> states, bool isList,
-        string unit, double progress, double speed, string? eta = null, double estimate = 0, double downloaded = 0,
+        double progress, double speed, string? eta = null, double estimate = 0, double downloaded = 0,
         TimeSpan elapsed = default)
     {
         var lines = Heading(title, summary);
@@ -1279,6 +1280,7 @@ internal static partial class TuiApp
         var jump = "";
         string? search = null;
         var drawn = 0;
+        int JumpTarget() => int.TryParse(jump, out var target) ? order.FindIndex(p => p.index == target) : -1;
         Show(false);
         try
         {
@@ -1292,7 +1294,7 @@ internal static partial class TuiApp
                 {
                     var target = int.Parse(jump);
                     var name = isList ? T($"第 {target} {(unit == "集" ? "集" : "个")}", $"#{target}") : $"P{target}";
-                    footer.Add((order.Any(p => p.index == target)
+                    footer.Add((JumpTarget() >= 0
                         ? $"  [{Accent}]{T($"跳转到 {name}", $"Go to {name}")}[/]"
                         : $"  [red]{T($"没有{(isList ? "" : " ")}{name}", $"No {name}")}[/]")
                         + $"  [{Dim}]{T("退格 修改  Esc 取消", "Backspace edit  Esc cancel")}[/]");
@@ -1380,20 +1382,13 @@ internal static partial class TuiApp
                 if (char.IsAsciiDigit(key.KeyChar))
                 {
                     jump = jump.Length >= maxDigits ? key.KeyChar.ToString() : jump + key.KeyChar;
-                    var target = int.Parse(jump);
-                    var hit = order.FindIndex(p => p.index == target);
-                    if (hit >= 0) cursor = hit;
+                    if (JumpTarget() is >= 0 and var hit) cursor = hit;
                     continue;
                 }
                 if (jump.Length > 0 && key.Key is ConsoleKey.Escape or ConsoleKey.Backspace)
                 {
                     jump = key.Key == ConsoleKey.Backspace ? jump[..^1] : "";
-                    if (jump.Length > 0)
-                    {
-                        var target = int.Parse(jump);
-                        var hit = order.FindIndex(p => p.index == target);
-                        if (hit >= 0) cursor = hit;
-                    }
+                    if (JumpTarget() is >= 0 and var hit) cursor = hit;
                     continue;
                 }
                 jump = "";
@@ -1513,8 +1508,6 @@ internal static partial class TuiApp
             ? T($"{(int)Math.Round(elapsed.TotalMinutes)} 分钟", $"{(int)Math.Round(elapsed.TotalMinutes)} min")
             : T($"{Math.Max(1, (int)elapsed.TotalSeconds)} 秒", $"{Math.Max(1, (int)elapsed.TotalSeconds)}s");
 
-    private static string Esc(string text) => Markup.Escape(text);
-
     private static int frameRows;
     private static int cursorUp;
     private static volatile bool downloading;
@@ -1562,20 +1555,11 @@ internal static partial class TuiApp
 
     private static string RenderMarkup(IReadOnlyList<string> lines)
     {
-        if (lines.Count == 0) return "";
-        var buffer = new StringWriter();
-        var capabilities = AnsiConsole.Profile.Capabilities;
-        var console = AnsiConsole.Create(new AnsiConsoleSettings
-        {
-            Ansi = AnsiSupport.Yes,
-            ColorSystem = (ColorSystemSupport)capabilities.ColorSystem,
-            Out = new AnsiConsoleOutput(buffer)
-        });
-        console.Profile.Width = AnsiConsole.Profile.Width;
-        console.Profile.Capabilities.Unicode = capabilities.Unicode;
-        foreach (var line in lines) console.MarkupLine(line);
-        return buffer.ToString().Replace("\r\n", "\n").Replace("\n", "\r\n");
+        var width = WindowWidth();
+        return string.Concat(lines.Select(line => Render(line, width, Mode) + "\n")).ReplaceLineEndings("\r\n");
     }
+
+    private static void Print(string markup) => terminal.Write(RenderMarkup([markup]));
 
     private static async Task<T> Spin<T>(string label, Func<Task<T>> work)
     {
@@ -1621,15 +1605,15 @@ internal static partial class TuiApp
         Console.SetError(new SinkRouter(Console.Error));
     }
 
-    private static async Task<T> Quietly<T>(Func<Task<T>> work, TextWriter? sink = null)
+    private static async Task<T> Quietly<T>(Func<Task<T>> work)
     {
-        QuietSink.Value = TextWriter.Synchronized(sink ?? new StringWriter());
+        QuietSink.Value = TextWriter.Null;
         return await work();
     }
 
-    private static async Task Quietly(Func<Task> work, TextWriter? sink = null)
+    private static async Task Quietly(Func<Task> work)
     {
-        QuietSink.Value = TextWriter.Synchronized(sink ?? new StringWriter());
+        QuietSink.Value = TextWriter.Null;
         await work();
     }
 
@@ -1660,17 +1644,18 @@ internal static partial class TuiApp
 
     private static void Fail(string title, string reason)
     {
-        AnsiConsole.MarkupLine($"  [red]✗[/] {Markup.Escape(Fit(title, Math.Max(10, WindowWidth() - 5)))}");
+        Print($"  [red]✗[/] {Esc(Fit(title, Math.Max(10, WindowWidth() - 5)))}");
         foreach (var line in Wrap(reason, Math.Max(10, WindowWidth() - 5)))
-            AnsiConsole.MarkupLine($"    [#8a8a8a]{Markup.Escape(line)}[/]");
+            Print($"    [#8a8a8a]{Esc(line)}[/]");
         terminal.WriteLine();
     }
 
     private static void Show(bool visible)
     {
+        if (Mode == AnsiMode.Plain) return;
         try
         {
-            if (visible) AnsiConsole.Cursor.Show(); else AnsiConsole.Cursor.Hide();
+            terminal.Write(visible ? "\u001b[?25h" : "\u001b[?25l");
         }
         catch (IOException)
         {
@@ -1699,21 +1684,6 @@ internal static partial class TuiApp
         return home.Length > 0 && (full == home || full.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             ? "~" + full[home.Length..]
             : full;
-    }
-
-    private static int Width(string text) => Elements(text).Sum(Cells);
-
-    private static IEnumerable<string> Elements(string text)
-    {
-        var enumerator = System.Globalization.StringInfo.GetTextElementEnumerator(text);
-        while (enumerator.MoveNext()) yield return (string)enumerator.Current;
-    }
-
-    internal static int Cells(string element)
-    {
-        if (element.Length == 0) return 0;
-        if (element.Contains('\uFE0F')) return 2;
-        return Math.Max(new Spectre.Console.Rendering.Segment(element).CellCount(), Logger.ProgressLine.GetDisplayWidth(element.AsSpan()));
     }
 
     private static string Pad(string text, int width) => text + new string(' ', Math.Max(0, width - Width(text)));

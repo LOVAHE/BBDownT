@@ -36,10 +36,7 @@ public class PlayResponseMapperTests
             """);
         var result = new ParsedResult();
 
-        PlayResponseMapper.MapIntl(
-            document.RootElement,
-            result,
-            url => url.Contains(":448"));
+        PlayResponseMapper.MapIntl(document.RootElement, result);
 
         var video = Assert.Single(result.VideoTracks);
         Assert.Equal("64", video.id);
@@ -64,7 +61,7 @@ public class PlayResponseMapperTests
             """);
         var result = new ParsedResult();
 
-        PlayResponseMapper.MapDashVideos(dash.RootElement, result, 1, false, false, _ => false);
+        PlayResponseMapper.MapDashVideos(dash.RootElement, result, 1, false, false);
         PlayResponseMapper.MapDurl(durl.RootElement, result);
 
         Assert.Equal(["999", "998"], result.VideoTracks.Select(video => video.dfn));
@@ -116,8 +113,7 @@ public class PlayResponseMapperTests
         var result = new ParsedResult();
         var duration = PlayResponseMapper.GetDurationSeconds(document.RootElement);
 
-        PlayResponseMapper.MapDashVideos(
-            document.RootElement, result, duration, false, false, url => url.Contains(":448"));
+        PlayResponseMapper.MapDashVideos(document.RootElement, result, duration, false, false);
         PlayResponseMapper.MapDashAudioAndDubbing(
             document.RootElement,
             document.RootElement,
@@ -127,8 +123,7 @@ public class PlayResponseMapperTests
             "3",
             false,
             false,
-            false,
-            _ => false);
+            false);
 
         Assert.Equal(5, duration);
         var video = Assert.Single(result.VideoTracks);
@@ -188,8 +183,7 @@ public class PlayResponseMapperTests
             "3",
             false,
             true,
-            true,
-            _ => false);
+            true);
 
         Assert.Single(result.BackgroundAudioTracks);
         var role = Assert.Single(result.RoleAudioList);
@@ -228,8 +222,7 @@ public class PlayResponseMapperTests
             "3",
             false,
             false,
-            false,
-            _ => false);
+            false);
 
         Assert.Empty(result.AudioTracks);
     }
@@ -265,8 +258,7 @@ public class PlayResponseMapperTests
             "3",
             false,
             false,
-            false,
-            _ => false);
+            false);
 
         Assert.Equal("M4A", Assert.Single(result.AudioTracks).codecs);
     }

@@ -3,6 +3,7 @@ using System.Text.Json;
 using BBDownT.Core.Entity;
 using static BBDownT.Core.Entity.Entity;
 using static BBDownT.Core.UiText;
+using static BBDownT.Core.Util.JsonFields;
 
 namespace BBDownT.Core.Util;
 
@@ -13,20 +14,19 @@ internal static class IntlBangumiWebApi
     {
         var seasonData = ReadData(await fetch(BuildUrl(
             "v2/ogv/play/season_info", $"season_id={Uri.EscapeDataString(seasonId)}")));
-        if (!seasonData.TryGetProperty("season", out var season) || season.ValueKind != JsonValueKind.Object)
+        if (!TryGet(seasonData, "season", JsonValueKind.Object, out var season))
             throw new InvalidDataException(T("国际站未返回番剧资料", "The international site returned no bangumi details"));
 
         var episodeData = ReadData(await fetch(BuildUrl(
             "v2/ogv/play/episodes", $"season_id={Uri.EscapeDataString(seasonId)}")));
-        if (!episodeData.TryGetProperty("sections", out var sections) || sections.ValueKind != JsonValueKind.Array)
+        if (!TryGet(episodeData, "sections", JsonValueKind.Array, out var sections))
             throw new InvalidDataException(T("国际站未返回分集列表", "The international site returned no episode list"));
 
         List<Page> pages = [];
         HashSet<string> seen = [];
         foreach (var section in sections.EnumerateArray())
         {
-            if (!section.TryGetProperty("episodes", out var episodes) || episodes.ValueKind != JsonValueKind.Array)
-                continue;
+            if (!TryGet(section, "episodes", JsonValueKind.Array, out var episodes)) continue;
             foreach (var episode in episodes.EnumerateArray())
             {
                 var epId = ReadText(episode, "episode_id");
@@ -46,8 +46,8 @@ internal static class IntlBangumiWebApi
 
         if (string.IsNullOrEmpty(episodeId))
         {
-            episodeId = season.TryGetProperty("first_episode", out var first)
-                && first.ValueKind == JsonValueKind.Object ? ReadText(first, "episode_id") : "";
+            TryGet(season, "first_episode", JsonValueKind.Object, out var first);
+            episodeId = ReadText(first, "episode_id");
             if (!pages.Any(page => page.epid == episodeId)) episodeId = pages[0].epid;
         }
         var selected = pages.Find(page => page.epid == episodeId)
@@ -63,7 +63,7 @@ internal static class IntlBangumiWebApi
             Pic = cover,
             PubTime = 0,
             IsBangumi = true,
-            IsBangumiEnd = season.TryGetProperty("is_finished", out var finished) && finished.ValueKind == JsonValueKind.True,
+            IsBangumiEnd = TryGet(season, "is_finished", JsonValueKind.True, out _),
             Index = selected.index.ToString(CultureInfo.InvariantCulture),
             PagesInfo = pages
         };
@@ -80,7 +80,7 @@ internal static class IntlBangumiWebApi
     {
         using var document = JsonDocument.Parse(json);
         EnsureSuccess(document.RootElement);
-        if (!document.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
+        if (!TryGet(document.RootElement, "data", JsonValueKind.Object, out var data))
             throw new InvalidDataException(T("国际站接口未返回有效数据", "The international API returned no valid data"));
         return data.Clone();
     }
@@ -103,10 +103,10 @@ internal static class IntlBangumiWebApi
     internal static void EnsurePlaybackSuccess(JsonElement root)
     {
         EnsureSuccess(root);
-        if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object
+        if (!TryGet(root, "data", JsonValueKind.Object, out var data)
             || !data.TryGetProperty("video_info", out var video) || video.ValueKind == JsonValueKind.Object)
             return;
-        if (data.TryGetProperty("dialog", out var dialog) && dialog.ValueKind == JsonValueKind.Object
+        if (TryGet(data, "dialog", JsonValueKind.Object, out var dialog)
             && ReadText(dialog, "action") == "2" && ReadText(dialog, "type") == "3")
             throw IntlApiException.RegionRestricted();
         throw new InvalidDataException(T("国际站 App 未返回可用音视频流，请检查内容权限", "The international app returned no playable streams. Check that you have access to this content"));
@@ -124,9 +124,6 @@ internal static class IntlBangumiWebApi
             -404 or 10004003 or 10015404 => T("国际站番剧或分集不存在", "The bangumi or episode doesn't exist on the international site"),
             _ => null
         };
-
-    private static string ReadText(JsonElement node, string property)
-        => node.TryGetProperty(property, out var value) && value.ValueKind != JsonValueKind.Null ? value.ToString() : "";
 }
 
 internal sealed class IntlApiException : InvalidOperationException
@@ -137,5 +134,5 @@ internal sealed class IntlApiException : InvalidOperationException
     internal static IntlApiException FromCode(int code, string description) => new(description, code);
 
     internal static IntlApiException RegionRestricted()
-        => new(T("国际站版权地区限制，当前网络出口无法播放该内容", "This content is region-locked on the international site and can't be played from your current network"), null);
+        => new(IntlBangumiWebApi.ErrorDescription(10004001)!, null);
 }

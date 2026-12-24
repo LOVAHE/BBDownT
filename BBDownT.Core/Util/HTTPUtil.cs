@@ -22,7 +22,6 @@ public static class HTTPUtil
             AllowAutoRedirect = false,
             UseCookies = false,
             AutomaticDecompression = DecompressionMethods.All,
-            MaxConnectionsPerServer = 2048,
             ServerCertificateCustomValidationCallback = (_, _, _, sslPolicyErrors) =>
                 Config.ALLOW_INSECURE_TLS || sslPolicyErrors == SslPolicyErrors.None
         };
@@ -80,7 +79,6 @@ public static class HTTPUtil
         BrowserRequestProfile profile,
         Action<BrowserRequestProfile>? persistProfile = null)
     {
-        if (!profile.IsValid()) throw new ArgumentException(T("浏览器请求配置无效", "Invalid browser request profile"), nameof(profile));
         lock (UserAgentLock)
         {
             authenticatedBrowserProfile = profile;
@@ -325,15 +323,11 @@ public static class HTTPUtil
     private static bool IsUnclassifiedResponseReadError(HttpRequestException error)
     {
         if (error.HttpRequestError != HttpRequestError.Unknown || error.StatusCode.HasValue
-            || error.InnerException?.GetType() != typeof(IOException)) return false;
-        for (Exception? cause = error.InnerException; cause is not null; cause = cause.InnerException)
-        {
-            // InvalidDataException includes deterministic gzip/deflate corruption. Explicit
-            // protocol errors and cancellation retain their original classification as well.
-            if (cause is InvalidDataException or HttpIOException or HttpRequestException
-                or AuthenticationException or OperationCanceledException) return false;
-        }
-        return true;
+            || error.InnerException is not { } inner || inner.GetType() != typeof(IOException)) return false;
+        // InvalidDataException includes deterministic gzip/deflate corruption. Explicit
+        // protocol errors and cancellation retain their original classification as well.
+        return !ErrorText.Causes(inner).Any(cause => cause is InvalidDataException or HttpIOException or HttpRequestException
+            or AuthenticationException or OperationCanceledException);
     }
 
     internal static void ApplyWebRequestHeaders(

@@ -148,7 +148,8 @@ public class IntlCredentialTransportTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[42]) };
         }));
 
-        Assert.Equal(42L, await BBDownTDownloadUtil.GetFileSizeAsync(SignedUrl, client, international: true));
+        var metadata = await BBDownTDownloadUtil.GetResourceMetadataAsync(SignedUrl, client, international: true);
+        Assert.Equal(42L, metadata.TotalLength);
         Assert.Equal(1, requests);
     }
 

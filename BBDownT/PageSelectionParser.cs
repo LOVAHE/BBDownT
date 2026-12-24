@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using static BBDownT.Core.UiText;
 
 namespace BBDownT;
@@ -70,21 +71,7 @@ internal static class PageSelectionParser
     }
 
     private static bool TryParsePageNumber(string value, out int page)
-    {
-        page = 0;
-        if (value.Length == 0)
-        {
-            return false;
-        }
-        foreach (var character in value)
-        {
-            if (character is < '0' or > '9')
-            {
-                return false;
-            }
-        }
-        return int.TryParse(value, out page);
-    }
+        => int.TryParse(value, out page) && value.All(char.IsAsciiDigit);
 
     private static void AddPage(
         int page,

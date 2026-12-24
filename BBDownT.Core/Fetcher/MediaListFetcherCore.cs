@@ -65,7 +65,8 @@ internal static class MediaListFetcherCore
                 }
                 AddMediaPages(media, pages, ref index);
             }
-            MediaListPagination.EnsureAdvanced(previousOid, oid, hasMore);
+            if (hasMore && oid == previousOid)
+                throw new InvalidDataException(T("媒体列表分页未返回新的游标，已停止以避免无限请求", "The media list returned no new page cursor; stopped to avoid requesting forever"));
         }
 
         return new VInfo

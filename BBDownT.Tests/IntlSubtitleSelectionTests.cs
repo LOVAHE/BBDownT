@@ -305,7 +305,7 @@ public class IntlSubtitleSelectionTests
                 ["video_subtitle"] = new JsonArray(Variants("en", "English", episode), Variants("th", "Thai", episode))
             }
         };
-        return SubUtil.MergeSubtitleSources([SubUtil.ParseIntlSubtitleResponse(response.ToJsonString())], "intl_" + episode, "");
+        return SubUtil.MergeSubtitles(SubUtil.ParseIntlSubtitleResponse(response.ToJsonString()), "intl_" + episode, "");
 
         JsonObject Direct(string language, string label, long id) => new()
         {
@@ -332,7 +332,7 @@ public class IntlSubtitleSelectionTests
                     Variants("en", distinguishLabels ? "English commentary" : "English", episode + "-two"))
             }
         };
-        return SubUtil.MergeSubtitleSources([SubUtil.ParseIntlSubtitleResponse(response.ToJsonString())], "intl_" + episode, "");
+        return SubUtil.MergeSubtitles(SubUtil.ParseIntlSubtitleResponse(response.ToJsonString()), "intl_" + episode, "");
     }
 
     private static Subtitle Track(string language, string format, string group, int? type = null, string? label = "English") => new()
@@ -479,6 +479,19 @@ public class IntlSubtitleSelectionTests
         Assert.Contains("ep_id=30", requests[1].Query);
         Assert.Equal("vi", Assert.Single(subtitles).lan);
         Assert.EndsWith(".srt", subtitles[0].path);
+    }
+
+    [Fact]
+    public async Task UnresolvablePrimaryAddress_UsesTheFallbackSubtitles()
+    {
+        var responses = new Queue<string>([
+            "{\"code\":0,\"data\":{\"subtitles\":[{\"lang_key\":\"en\",\"url\":\"https://subtitle.bilibili.com/unknown\"}]}}",
+            AppSeason("vi")
+        ]);
+
+        var subtitles = await SubUtil.GetIntlSubtitlesAsync("intl_30", "", "30", _ => Task.FromResult(responses.Dequeue()));
+
+        Assert.Equal("vi", Assert.Single(subtitles).lan);
     }
 
     [Fact]

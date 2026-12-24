@@ -56,19 +56,16 @@ internal sealed class TaskQueue
     private readonly List<Entry> finished = [];
     private readonly List<TaskSubscription> subscriptions = [];
     private readonly ITaskRunner runner;
-    private readonly TimeProvider time;
     private readonly int maxQueueLength;
     private readonly int maxFinishedTasks;
     private readonly long finishedRetentionSeconds;
     private int concurrency;
     private int running;
     private bool stopping;
-    private Task finishedNotifications = Task.CompletedTask;
 
-    internal TaskQueue(ITaskRunner runner, BBDownTServerOptions options, TimeProvider? time = null)
+    internal TaskQueue(ITaskRunner runner, BBDownTServerOptions options)
     {
         this.runner = runner;
-        this.time = time ?? TimeProvider.System;
         concurrency = options.Concurrency;
         maxQueueLength = options.MaxQueueLength;
         maxFinishedTasks = options.MaxFinishedTasks;
@@ -121,7 +118,7 @@ internal sealed class TaskQueue
             } while (tasks.ContainsKey(id));
 
             var entry = new Entry(request, new ServerTask(id, request.Url, ServerTaskStatus.Queued,
-                null, null, null, null, 0, 0, 0, [], null, time.GetUtcNow(), null, null));
+                null, null, null, null, 0, 0, 0, [], null, DateTimeOffset.UtcNow, null, null));
             tasks.Add(id, entry);
             Enqueue(entry, entry.Task);
             return entry.Task;
@@ -229,15 +226,11 @@ internal sealed class TaskQueue
         }
 
         await Task.WhenAll(runs);
-        Task notifications;
         lock (stateLock)
         {
             foreach (var subscription in subscriptions) subscription.Complete();
             subscriptions.Clear();
-            notifications = finishedNotifications;
         }
-
-        await notifications.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private void Unsubscribe(TaskSubscription subscription)
@@ -264,7 +257,7 @@ internal sealed class TaskQueue
             running++;
             var cancellation = new CancellationTokenSource();
             entry.Cancellation = cancellation;
-            Update(entry, entry.Task with { Status = ServerTaskStatus.Running, StartedAt = time.GetUtcNow() });
+            Update(entry, entry.Task with { Status = ServerTaskStatus.Running, StartedAt = DateTimeOffset.UtcNow });
             entry.Run = Task.Run(() => RunAsync(entry, cancellation));
         }
     }
@@ -332,13 +325,12 @@ internal sealed class TaskQueue
             Progress = status == ServerTaskStatus.Succeeded ? 1 : entry.Task.Progress,
             Speed = 0,
             Error = error,
-            FinishedAt = time.GetUtcNow()
+            FinishedAt = DateTimeOffset.UtcNow
         };
         entry.Cancellation = null;
         finished.Add(entry);
         Update(entry, task);
-        finishedNotifications = finishedNotifications.ContinueWith(
-            _ => Finished?.Invoke(task, entry.Request), TaskScheduler.Default);
+        Finished?.Invoke(task, entry.Request);
         PruneFinished();
     }
 
@@ -350,7 +342,7 @@ internal sealed class TaskQueue
 
     private void PruneFinished()
     {
-        var oldestAllowed = time.GetUtcNow().ToUnixTimeSeconds() - finishedRetentionSeconds;
+        var oldestAllowed = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - finishedRetentionSeconds;
         while (finished.Count > 0 && (finished.Count > maxFinishedTasks
             || finished[0].Task.FinishedAt?.ToUnixTimeSeconds() < oldestAllowed))
             Forget(finished[0]);

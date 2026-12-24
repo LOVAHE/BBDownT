@@ -7,16 +7,11 @@ internal static class IntlBangumiAppApi
 {
     internal static string BuildPlayUrl(
         string seasonId, string episodeId, string quality, string code = "0",
-        long? timestamp = null, string? accessToken = null)
+        long? timestamp = null)
     {
         ValidateId(seasonId, nameof(seasonId));
         ValidateId(episodeId, nameof(episodeId));
-        if (quality != "0" && !Config.qualitys.ContainsKey(quality))
-            throw new ArgumentException(T("国际站 App 请求清晰度无效", "Invalid quality for the international app request"), nameof(quality));
-        if (code is not ("0" or "1"))
-            throw new ArgumentException(T("国际站 App 请求编码无效", "Invalid codec for the international app request"), nameof(code));
         var seconds = timestamp ?? DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-        if (seconds < 0) throw new ArgumentOutOfRangeException(nameof(timestamp));
 
         var parameters = new SortedDictionary<string, string>(StringComparer.Ordinal)
         {
@@ -33,8 +28,7 @@ internal static class IntlBangumiAppApi
             ["sid"] = seasonId,
             ["ts"] = seconds.ToString(CultureInfo.InvariantCulture)
         };
-        var token = accessToken ?? Config.TOKEN;
-        if (token.Length != 0) parameters["access_key"] = token;
+        if (Config.TOKEN.Length != 0) parameters["access_key"] = Config.TOKEN;
         var query = string.Join("&", parameters.Select(pair =>
             Uri.EscapeDataString(pair.Key) + "=" + Uri.EscapeDataString(pair.Value)));
         return BuildOrigin() + "/intl/gateway/v2/app/playurl/player?" + query

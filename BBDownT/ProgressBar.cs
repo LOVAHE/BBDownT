@@ -33,7 +33,7 @@ class ProgressBar : IDownloadProgressReporter
 	private readonly Timer speedTimer;
 
 	//服务器模式使用，更新下载任务的进度
-	private DownloadTask? RelatedTask = null;
+	private readonly DownloadTask? RelatedTask;
 
 	public ProgressBar(DownloadTask? task = null)
 		: this(task, null, Console.IsOutputRedirected, runTimers: true, terminalColumns: null)
@@ -53,7 +53,7 @@ class ProgressBar : IDownloadProgressReporter
 		this.terminalColumns = terminalColumns;
 		timer = new Timer(TimerHandler);
 		speedTimer = new Timer(SpeedTimerHandler);
-		if (task is not null) RelatedTask = task;
+		RelatedTask = task;
 		if (!outputRedirected) progressLine = Logger.RegisterProgressLine(output);
 		// Redirected output gets no animation; a server task still needs speed samples.
 		if (runTimers && progressLine is not null) ResetTimer();
@@ -104,7 +104,7 @@ class ProgressBar : IDownloadProgressReporter
 
 			string text = FormatDisplayText(currentProgress, speedString, statusText,
 				animation[animationIndex++ % animation.Length], GetTerminalColumns());
-			UpdateText(text);
+			progressLine?.Update(text);
 
 			if (runTimers) ResetTimer();
 		}
@@ -170,11 +170,6 @@ class ProgressBar : IDownloadProgressReporter
 			used += width;
 		}
 		return shortened.Append('…').ToString();
-	}
-
-	private void UpdateText(string text)
-	{
-		progressLine?.Update(text);
 	}
 
 	internal void RefreshDisplay() => TimerHandler(null);

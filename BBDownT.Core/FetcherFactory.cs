@@ -8,40 +8,17 @@ public static class FetcherFactory
     /// <summary>
     /// 根据不同场景获取不同的Info解析器
     /// </summary>
-    /// <param name="aidOri"></param>
     /// <returns>IFetcher</returns>
-    public static IFetcher CreateFetcher(string aidOri, bool useIntlApi)
+    public static IFetcher CreateFetcher(string aidOri, bool useIntlApi) => aidOri switch
     {
-        IFetcher fetcher = new NormalInfoFetcher();
-        if (aidOri.StartsWith("intl:"))
-        {
-            if (!useIntlApi) throw new ArgumentException(T("国际站链接请使用 -intl 解析", "Use -intl to parse international (Bstation) links"));
-            fetcher = new IntlBangumiInfoFetcher();
-        }
-        else if (aidOri.StartsWith("cheese"))
-        {
-            fetcher = new CheeseInfoFetcher();
-        }
-        else if (aidOri.StartsWith("ep"))
-        {
-            fetcher = useIntlApi ? new IntlBangumiInfoFetcher() : new BangumiInfoFetcher();
-        }
-        else if (aidOri.StartsWith("mid"))
-        {
-            fetcher = new SpaceVideoFetcher();
-        }
-        else if (aidOri.StartsWith("listBizId"))
-        {
-            fetcher = new MediaListFetcher();
-        }
-        else if (aidOri.StartsWith("seriesBizId"))
-        {
-            fetcher = new SeriesListFetcher();
-        }
-        else if (aidOri.StartsWith("favId"))
-        {
-            fetcher = new FavListFetcher();
-        }
-        return fetcher;
-    }
+        _ when aidOri.StartsWith("intl:") => useIntlApi ? new IntlBangumiInfoFetcher()
+            : throw new ArgumentException(T("国际站链接请使用 -intl 解析", "Use -intl to parse international (Bstation) links")),
+        _ when aidOri.StartsWith("cheese") => new CheeseInfoFetcher(),
+        _ when aidOri.StartsWith("ep") => useIntlApi ? new IntlBangumiInfoFetcher() : new BangumiInfoFetcher(),
+        _ when aidOri.StartsWith("mid") => new SpaceVideoFetcher(),
+        _ when aidOri.StartsWith("listBizId") => new MediaListFetcher(),
+        _ when aidOri.StartsWith("seriesBizId") => new SeriesListFetcher(),
+        _ when aidOri.StartsWith("favId") => new FavListFetcher(),
+        _ => new NormalInfoFetcher()
+    };
 }

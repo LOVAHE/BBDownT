@@ -9,6 +9,7 @@ using System.Security.Cryptography;
 using BBDownT.Core.Entity;
 using BBDownT.Core.Util;
 using static BBDownT.Core.UiText;
+using static BBDownT.Core.Util.JsonFields;
 
 namespace BBDownT.Core;
 
@@ -20,40 +21,19 @@ public static partial class Parser
 
     public static string WbiSign(string api)
     {
-        return $"{api}&w_rid=" + string.Concat(MD5.HashData(Encoding.UTF8.GetBytes(api + Config.WBI)).Select(i => i.ToString("x2")).ToArray());
+        return $"{api}&w_rid={Convert.ToHexStringLower(MD5.HashData(Encoding.UTF8.GetBytes(api + Config.WBI)))}";
     }
 
     internal static bool IsIntlResponse(JsonElement documentRoot)
-    {
-        return documentRoot.TryGetProperty("data", out var data)
-            && data.ValueKind == JsonValueKind.Object
-            && data.TryGetProperty("video_info", out var videoInfo)
-            && videoInfo.ValueKind == JsonValueKind.Object
-            && videoInfo.TryGetProperty("stream_list", out var streamList)
-            && streamList.ValueKind == JsonValueKind.Array;
-    }
+        => TryGet(documentRoot, "data", JsonValueKind.Object, out var data)
+            && TryGet(data, "video_info", JsonValueKind.Object, out var videoInfo)
+            && TryGet(videoInfo, "stream_list", JsonValueKind.Array, out _);
 
     internal static JsonElement SelectResponseRoot(JsonElement documentRoot)
     {
-        if (documentRoot.TryGetProperty("result", out var result)
-            && result.ValueKind == JsonValueKind.Object)
-        {
-            if (result.TryGetProperty("video_info", out var videoInfo)
-                && videoInfo.ValueKind == JsonValueKind.Object)
-            {
-                return videoInfo;
-            }
-
-            return result;
-        }
-
-        if (documentRoot.TryGetProperty("data", out var data)
-            && data.ValueKind == JsonValueKind.Object)
-        {
-            return data;
-        }
-
-        return documentRoot;
+        if (TryGet(documentRoot, "result", JsonValueKind.Object, out var result))
+            return TryGet(result, "video_info", JsonValueKind.Object, out var videoInfo) ? videoInfo : result;
+        return TryGet(documentRoot, "data", JsonValueKind.Object, out var data) ? data : documentRoot;
     }
 
     internal static async Task<string> GetPlayJsonAsync(string encoding, string aidOri, string aid, string cid, string epId, bool tvApi, bool intl, bool appApi, string qn = "0", string? audioLanguage = null, Func<string, Task<string>>? fetchWeb = null, string? intlSeasonId = null, bool tvProjection = false)
@@ -110,7 +90,6 @@ public static partial class Parser
         //课程接口
         if (cheese) api = api.Replace("/pgc/player/web/v2/", "/pugv/player/web/").Replace("/pgc/", "/pugv/");
 
-        //Console.WriteLine(api);
         string webJson = await fetch(api);
         //以下情况从网页源代码尝试解析
         if (webJson.Contains("\"大会员专享限制\""))
@@ -163,8 +142,7 @@ public static partial class Parser
         string param = paramBuilder.ToString();
         api += (isBiliPlus ? $"{param}&sign={AppKeys.BstarAndroid.Sign(param)}" : param);
 
-        string webJson = await fetch(api);
-        return webJson;
+        return await fetch(api);
     }
 
     public static Task<ParsedResult> ExtractTracksAsync(string aidOri, string aid, string cid, string epId, bool tvApi, bool intlApi, bool appApi, string encoding, string qn, string? audioLanguage, string? intlSeasonId)
@@ -234,7 +212,6 @@ public static partial class Parser
             PlayResponseMapper.MapIntl(
                 response,
                 parsedResult,
-                url => BaseUrlRegex().IsMatch(url),
                 maximumQuality: string.IsNullOrEmpty(aid) ? GetIntlGrantedQuality(response) : null);
 
         //调用解析
@@ -248,11 +225,10 @@ public static partial class Parser
         if (intlApi) IntlBangumiWebApi.EnsurePlaybackSuccess(data);
         parsedResult.IsPreviewOnly = IsPreviewOnlyResponse(data);
 
-        if (intlApi && data.TryGetProperty("data", out var webData)
-            && webData.ValueKind == JsonValueKind.Object
-            && webData.TryGetProperty("playurl", out var playurl) && playurl.ValueKind == JsonValueKind.Object)
+        if (intlApi && TryGet(data, "data", JsonValueKind.Object, out var webData)
+            && TryGet(webData, "playurl", JsonValueKind.Object, out var playurl))
         {
-            PlayResponseMapper.MapIntlWeb(playurl, parsedResult, url => BaseUrlRegex().IsMatch(url));
+            PlayResponseMapper.MapIntlWeb(playurl, parsedResult);
             if (parsedResult.VideoTracks.Count == 0 && parsedResult.AudioTracks.Count == 0)
                 throw new InvalidDataException(T("国际站未返回可用音视频流", "The international site returned no playable streams"));
             return parsedResult;
@@ -296,13 +272,7 @@ public static partial class Parser
             var audioData = data;
             var audioRoot = root;
 
-            PlayResponseMapper.MapDashVideos(
-                root,
-                parsedResult,
-                pDur,
-                tvApi,
-                appApi,
-                url => BaseUrlRegex().IsMatch(url));
+            PlayResponseMapper.MapDashVideos(root, parsedResult, pDur, tvApi, appApi);
 
             // 此处处理免二压视频，需要单独再请求一次。
             if (!appApi)
@@ -316,13 +286,7 @@ public static partial class Parser
                     parsedResult.WebJsonString = refetchJson;
                     root = refetchRoot;
                     AudioLanguageMapper.Map(root, parsedResult, requestedAudioLanguage);
-                    PlayResponseMapper.MapDashVideos(
-                        root,
-                        parsedResult,
-                        pDur,
-                        tvApi,
-                        appApi,
-                        url => BaseUrlRegex().IsMatch(url));
+                    PlayResponseMapper.MapDashVideos(root, parsedResult, pDur, tvApi, appApi);
                     if (PlayResponseMapper.HasDashAudio(root))
                     {
                         audioData = refetchData;
@@ -347,14 +311,7 @@ public static partial class Parser
                     if (HasDash(projectionRoot))
                     {
                         parsedResult.IsPreviewOnly |= IsPreviewOnlyResponse(projectionData);
-                        PlayResponseMapper.MapDashVideos(
-                            projectionRoot,
-                            parsedResult,
-                            pDur,
-                            tvApi,
-                            appApi,
-                            url => BaseUrlRegex().IsMatch(url),
-                            cleanQuality);
+                        PlayResponseMapper.MapDashVideos(projectionRoot, parsedResult, pDur, tvApi, appApi, cleanQuality);
                     }
                 }
             }
@@ -368,8 +325,7 @@ public static partial class Parser
                 cid,
                 tvApi,
                 appApi,
-                bangumi,
-                url => BaseUrlRegex().IsMatch(url));
+                bangumi);
         }
         else if (HasDurl(root)) //flv
         {
@@ -400,13 +356,9 @@ public static partial class Parser
         return parsedResult;
     }
 
-    private static bool HasDash(JsonElement root)
-        => root.ValueKind == JsonValueKind.Object
-            && root.TryGetProperty("dash", out var dash) && dash.ValueKind == JsonValueKind.Object;
+    private static bool HasDash(JsonElement root) => TryGet(root, "dash", JsonValueKind.Object, out _);
 
-    private static bool HasDurl(JsonElement root)
-        => root.ValueKind == JsonValueKind.Object
-            && root.TryGetProperty("durl", out var durl) && durl.ValueKind == JsonValueKind.Array;
+    private static bool HasDurl(JsonElement root) => TryGet(root, "durl", JsonValueKind.Array, out _);
 
     internal static async Task<string> FetchPlayResponseWithRiskControlRetryAsync(
         Func<Task<string>> fetch,
@@ -440,10 +392,8 @@ public static partial class Parser
         try
         {
             using var document = JsonDocument.Parse(json);
-            return document.RootElement.TryGetProperty("data", out var data)
-                && data.ValueKind == JsonValueKind.Object
-                && data.TryGetProperty("v_voucher", out var voucher)
-                && voucher.ValueKind == JsonValueKind.String
+            return TryGet(document.RootElement, "data", JsonValueKind.Object, out var data)
+                && TryGet(data, "v_voucher", JsonValueKind.String, out var voucher)
                 && !string.IsNullOrWhiteSpace(voucher.GetString());
         }
         catch (JsonException)
@@ -455,21 +405,15 @@ public static partial class Parser
     internal static bool IsPreviewOnlyResponse(JsonElement documentRoot)
     {
         static bool HasPreview(JsonElement node)
-        {
-            if (node.ValueKind != JsonValueKind.Object) return false;
-            if (node.TryGetProperty("is_preview", out var preview)
-                && (preview.ValueKind == JsonValueKind.True
-                    || (preview.ValueKind == JsonValueKind.Number
-                        && preview.TryGetInt32(out var value) && value == 1)))
-                return true;
-            return (node.TryGetProperty("video_info", out var info) && HasPreview(info))
-                || (node.TryGetProperty("playurl", out var playurl) && HasPreview(playurl));
-        }
+            => TryGet(node, "is_preview", JsonValueKind.True, out _)
+                || (TryGet(node, "is_preview", JsonValueKind.Number, out var preview)
+                    && preview.TryGetInt32(out var value) && value == 1)
+                || (TryGet(node, "video_info", JsonValueKind.Object, out var info) && HasPreview(info))
+                || (TryGet(node, "playurl", JsonValueKind.Object, out var playurl) && HasPreview(playurl));
 
-        if (HasPreview(documentRoot)) return true;
-        if (documentRoot.ValueKind != JsonValueKind.Object) return false;
-        return (documentRoot.TryGetProperty("result", out var result) && HasPreview(result))
-            || (documentRoot.TryGetProperty("data", out var data) && HasPreview(data));
+        return HasPreview(documentRoot)
+            || (TryGet(documentRoot, "result", JsonValueKind.Object, out var result) && HasPreview(result))
+            || (TryGet(documentRoot, "data", JsonValueKind.Object, out var data) && HasPreview(data));
     }
 
     internal static JsonElement ParseJsonRoot(string json)
@@ -492,6 +436,4 @@ public static partial class Parser
 
     [GeneratedRegex("window.__playinfo__=([\\s\\S]*?)<\\/script>")]
     private static partial Regex PlayerJsonRegex();
-    [GeneratedRegex("http.*:\\d+")]
-    private static partial Regex BaseUrlRegex();
 }

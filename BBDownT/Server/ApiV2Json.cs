@@ -14,7 +14,8 @@ internal sealed record ServerState(string Version, int Concurrency, int Running,
 
 internal sealed class TaskStatusConverter() : JsonStringEnumConverter<ServerTaskStatus>(JsonNamingPolicy.CamelCase);
 
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, Converters = [typeof(TaskStatusConverter)])]
+[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    Converters = [typeof(TaskStatusConverter)])]
 [JsonSerializable(typeof(ServerTask))]
 [JsonSerializable(typeof(TaskPage))]
 [JsonSerializable(typeof(RemovedCount))]

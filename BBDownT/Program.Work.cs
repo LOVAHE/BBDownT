@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using BBDownT.Core.Entity;
 using BBDownT.Core.Util;
@@ -64,16 +65,17 @@ partial class Program
         DownloadTask? relatedTask = null)
     {
         using var login = relatedTask?.Claim?.Invoke(TaskClaims.Login);
-        var (encodingPriority, dfnPriority, firstEncoding, downloadDanmaku, downloadDanmakuFormats, delay) = SetUpWork(option);
+        var settings = SetUpWork(option);
         var (fetchedAid, info, apiType) = await GetVideoInfoAsync(option, aid =>
         {
             onAidResolved?.Invoke(aid);
             login?.Dispose();
         });
-        return new PreparedVideoDownload(fetchedAid, info, task => DownloadPagesAsync(option,
-            info, encodingPriority, dfnPriority, firstEncoding,
-            downloadDanmaku, downloadDanmakuFormats, fetchedAid, delay, apiType, task));
+        return new PreparedVideoDownload(fetchedAid, info, task => DownloadPagesAsync(option, info, settings, fetchedAid, apiType, task));
     }
 }
 
 internal sealed record PreparedVideoDownload(string Aid, VInfo Info, Func<DownloadTask?, Task> Download);
+
+internal sealed record WorkSettings(Dictionary<string, byte> EncodingPriority, Dictionary<string, int> DfnPriority, string FirstEncoding,
+    bool DownloadDanmaku, BBDownTDanmakuFormat[] DanmakuFormats, int DelayPerPage);

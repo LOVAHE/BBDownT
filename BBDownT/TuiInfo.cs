@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using BBDownT.Core;
 using BBDownT.Core.Entity;
 using BBDownT.Core.Util;
+using static BBDownT.Ansi;
 using static BBDownT.Core.Entity.Entity;
 using static BBDownT.Core.UiText;
 

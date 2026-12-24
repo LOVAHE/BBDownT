@@ -1,76 +1,37 @@
 ﻿using BBDownT.Core.Util;
-using System.Diagnostics.CodeAnalysis;
 
 namespace BBDownT.Core.Entity;
 
 public static class Entity
 {
-    public class Page
+    public class Page(int index, string aid, string cid, string epid, string title, int dur, long pubTime,
+        string? cover = null, string? desc = null, string? ownerName = null, string? ownerMid = null)
     {
-        public required int index;
-        public required string aid;
-        public required string cid;
-        public required string epid;
-        public required string title;
-        public required int dur;
-        public required long pubTime;
-        public string? cover;
-        public string? desc;
-        public string? ownerName;
-        public string? ownerMid;
-        public string bvid
-        {
-            get => string.IsNullOrEmpty(aid) ? "" : BilibiliBvConverter.Encode(long.Parse(aid));
-        }
+        public int index = index;
+        public string aid = aid;
+        public string cid = cid;
+        public string epid = epid;
+        public string title = title;
+        public int dur = dur;
+        public long pubTime = pubTime;
+        public string? cover = cover;
+        public string? desc = desc;
+        public string? ownerName = ownerName;
+        public string? ownerMid = ownerMid;
+        public string bvid => string.IsNullOrEmpty(aid) ? "" : BilibiliBvConverter.Encode(long.Parse(aid));
         internal string DownloadId => string.IsNullOrEmpty(aid) ? $"intl_{epid}" : aid;
         public List<ViewPoint> points = new();
 
-        [SetsRequiredMembers]
-        public Page(int index, string aid, string cid, string epid, string title, int dur, long pubTime,
-            string? cover = null, string? desc = null, string? ownerName = null, string? ownerMid = null)
+        public Page(int index, Page page) : this(index, page.aid, page.cid, page.epid, page.title, page.dur, page.pubTime,
+            page.cover, page.desc, page.ownerName, page.ownerMid)
         {
-            this.aid = aid;
-            this.index = index;
-            this.cid = cid;
-            this.epid = epid;
-            this.title = title;
-            this.dur = dur;
-            this.pubTime = pubTime;
-            this.cover = cover;
-            this.desc = desc;
-            this.ownerName = ownerName;
-            this.ownerMid = ownerMid;
-        }
-
-        [SetsRequiredMembers]
-        public Page(int index, Page page)
-        {
-            this.index = index;
-            this.aid = page.aid;
-            this.cid = page.cid;
-            this.epid = page.epid;
-            this.title = page.title;
-            this.dur = page.dur;
-            this.pubTime = page.pubTime;
-            this.cover = page.cover;
-            this.desc = page.desc;
-            this.ownerName = page.ownerName;
-            this.ownerMid = page.ownerMid;
-            this.points = new(page.points);
+            points = new(page.points);
         }
 
         public override bool Equals(object? obj)
-        {
-            return obj is Page page &&
-                   aid == page.aid &&
-                   cid == page.cid &&
-                   epid == page.epid;
-        }
+            => obj is Page page && (aid, cid, epid) == (page.aid, page.cid, page.epid);
 
-        public override int GetHashCode()
-        {
-            return HashCode.Combine(aid, cid, epid);
-        }
+        public override int GetHashCode() => HashCode.Combine(aid, cid, epid);
     }
 
     public class ViewPoint
@@ -95,21 +56,10 @@ public static class Entity
         public IReadOnlyList<string> urls = [];
 
         public override bool Equals(object? obj)
-        {
-            return obj is Video video &&
-                   id == video.id &&
-                   dfn == video.dfn &&
-                   res == video.res &&
-                   fps == video.fps &&
-                   codecs == video.codecs &&
-                   bandwith == video.bandwith &&
-                   dur == video.dur;
-        }
+            => obj is Video video && (id, dfn, res, fps, codecs, bandwith, dur)
+                == (video.id, video.dfn, video.res, video.fps, video.codecs, video.bandwith, video.dur);
 
-        public override int GetHashCode()
-        {
-            return HashCode.Combine(id, dfn, res, fps, codecs, bandwith, dur);
-        }
+        public override int GetHashCode() => HashCode.Combine(id, dfn, res, fps, codecs, bandwith, dur);
     }
 
     public class Audio
@@ -126,19 +76,10 @@ public static class Entity
         public string shortCodecs => codecs.ToUpper().Replace("-", string.Empty);
 
         public override bool Equals(object? obj)
-        {
-            return obj is Audio audio &&
-                   id == audio.id &&
-                   dfn == audio.dfn &&
-                   codecs == audio.codecs &&
-                   bandwith == audio.bandwith &&
-                   dur == audio.dur;
-        }
+            => obj is Audio audio && (id, dfn, codecs, bandwith, dur)
+                == (audio.id, audio.dfn, audio.codecs, audio.bandwith, audio.dur);
 
-        public override int GetHashCode()
-        {
-            return HashCode.Combine(id, dfn, codecs, bandwith, dur);
-        }
+        public override int GetHashCode() => HashCode.Combine(id, dfn, codecs, bandwith, dur);
     }
 
     public class Subtitle
@@ -165,26 +106,14 @@ public static class Entity
         public required long to;
     }
 
-    public class AudioMaterial
+    public class AudioMaterial(string title, string personName, string path)
     {
-        public required string title;
-        public required string personName;
-        public required string path;
+        public string title = title;
+        public string personName = personName;
+        public string path = path;
 
-        [SetsRequiredMembers]
-        public AudioMaterial(string title, string personName, string path)
+        public AudioMaterial(AudioMaterialInfo info) : this(info.title, info.personName, info.path)
         {
-            this.title = title;
-            this.personName = personName;
-            this.path = path;
-        }
-
-        [SetsRequiredMembers]
-        public AudioMaterial(AudioMaterialInfo audioMaterialInfo)
-        {
-            this.title = audioMaterialInfo.title;
-            this.personName = audioMaterialInfo.personName;
-            this.path = audioMaterialInfo.path;
         }
     }
 

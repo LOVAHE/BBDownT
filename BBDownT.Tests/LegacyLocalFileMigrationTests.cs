@@ -1,3 +1,5 @@
+using System.Runtime.Versioning;
+
 namespace BBDownT.Tests;
 
 public class LegacyLocalFileMigrationTests
@@ -91,11 +93,12 @@ public class LegacyLocalFileMigrationTests
     }
 
     [Fact]
-    public void FailedCopy_ReturnsFailureAndKeepsTheSource()
+    public void FailedTargetCommit_KeepsTheSourceWithoutACopyAndAllowsRetry()
     {
         var directory = CreateDirectory();
         var old = Path.Combine(directory, "BBDown.config");
         var current = Path.Combine(directory, "BBDownT.config");
+        var backup = old + ".migrated-fixture";
         try
         {
             File.WriteAllText(old, "legacy");
@@ -104,55 +107,46 @@ public class LegacyLocalFileMigrationTests
             Assert.Equal(1, LegacyLocalFileMigration.Run(directory, "fixture"));
             Assert.Equal("legacy", File.ReadAllText(old));
             Assert.True(Directory.Exists(current));
+            Assert.Equal(new[] { old }, Directory.GetFiles(directory));
+
+            Directory.Delete(current);
+            Assert.Equal(0, LegacyLocalFileMigration.Run(directory, "fixture"));
+            Assert.False(File.Exists(old));
+            Assert.Equal("legacy", File.ReadAllText(current));
+            Assert.Equal("legacy", File.ReadAllText(backup));
         }
         finally
         {
+            if (Directory.Exists(current)) Directory.Delete(current);
             File.Delete(old);
-            Directory.Delete(current);
+            File.Delete(current);
+            File.Delete(backup);
             Directory.Delete(directory);
         }
     }
 
-    [Fact]
-    public void FailedBackupMove_CleansTemporaryTargetAndKeepsSource()
+    [UnixNonRootFact]
+    [UnsupportedOSPlatform("windows")]
+    public void FailedBackup_KeepsTheSourceAndCreatesNoTarget()
     {
-        var files = new FakeFileOperations { ["BBDown.config"] = "legacy" };
-        files.FailMoveTo = "BBDown.config.migrated-fixture";
+        var directory = CreateDirectory();
+        var old = Path.Combine(directory, "BBDown.data");
+        try
+        {
+            File.WriteAllText(old, "legacy");
+            File.SetUnixFileMode(old, UnixFileMode.None);
 
-        Assert.Equal(1, LegacyLocalFileMigration.Run("", "fixture", files));
-        Assert.Equal("legacy", files["BBDown.config"]);
-        Assert.DoesNotContain(files.Paths, path => path.Contains(".migrating-", StringComparison.Ordinal));
-        Assert.DoesNotContain(files.Paths, path => path == "BBDownT.config");
-    }
+            Assert.Equal(1, LegacyLocalFileMigration.Run(directory, "fixture"));
 
-    [Fact]
-    public void FailedTargetCommit_RestoresSourceAndAllowsRetry()
-    {
-        var files = new FakeFileOperations { ["BBDown.config"] = "legacy" };
-        files.FailMoveTo = "BBDownT.config";
-
-        Assert.Equal(1, LegacyLocalFileMigration.Run("", "fixture", files));
-        Assert.Equal("legacy", files["BBDown.config"]);
-        Assert.DoesNotContain(files.Paths, path => path == "BBDownT.config");
-        Assert.DoesNotContain(files.Paths, path => path.Contains(".migrating-", StringComparison.Ordinal));
-
-        files.FailMoveTo = null;
-        Assert.Equal(0, LegacyLocalFileMigration.Run("", "fixture", files));
-        Assert.Equal("legacy", files["BBDownT.config"]);
-        Assert.Equal("legacy", files["BBDown.config.migrated-fixture"]);
-    }
-
-    [Fact]
-    public void ExternalTargetCreatedBeforeCommit_IsPreservedAndSourceIsRestored()
-    {
-        var files = new FakeFileOperations { ["BBDown.config"] = "legacy" };
-        files.FailMoveTo = "BBDownT.config";
-        files.CreateTargetBeforeFailure = true;
-
-        Assert.Equal(1, LegacyLocalFileMigration.Run("", "fixture", files));
-        Assert.Equal("legacy", files["BBDown.config"]);
-        Assert.Equal("external", files["BBDownT.config"]);
-        Assert.DoesNotContain(files.Paths, path => path.Contains(".migrating-", StringComparison.Ordinal));
+            Assert.Equal(new[] { old }, Directory.GetFiles(directory));
+            File.SetUnixFileMode(old, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            Assert.Equal("legacy", File.ReadAllText(old));
+        }
+        finally
+        {
+            File.Delete(old);
+            Directory.Delete(directory);
+        }
     }
 
     private static string CreateDirectory()
@@ -160,40 +154,5 @@ public class LegacyLocalFileMigrationTests
         var path = Path.Combine(Path.GetTempPath(), $"bbd-migration-{Guid.NewGuid():N}");
         Directory.CreateDirectory(path);
         return path;
-    }
-
-    private sealed class FakeFileOperations : LegacyLocalFileMigration.IFileOperations
-    {
-        private readonly Dictionary<string, string> files = new(StringComparer.Ordinal);
-        public string? FailMoveTo { get; set; }
-        public bool CreateTargetBeforeFailure { get; set; }
-        public IEnumerable<string> Paths => files.Keys;
-        public string this[string path]
-        {
-            get => files[path];
-            set => files[path] = value;
-        }
-
-        public bool FileExists(string path) => files.ContainsKey(path);
-        public bool DirectoryExists(string path) => false;
-
-        public void Copy(string sourceFileName, string destFileName)
-        {
-            files.Add(destFileName, files[sourceFileName]);
-        }
-
-        public void Move(string sourceFileName, string destFileName)
-        {
-            if (destFileName == FailMoveTo)
-            {
-                if (CreateTargetBeforeFailure) files[destFileName] = "external";
-                throw new IOException("synthetic move failure");
-            }
-            var contents = files[sourceFileName];
-            files.Remove(sourceFileName);
-            files.Add(destFileName, contents);
-        }
-
-        public void Delete(string path) => files.Remove(path);
     }
 }

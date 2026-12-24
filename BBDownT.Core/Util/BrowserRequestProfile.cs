@@ -125,13 +125,7 @@ internal sealed record BrowserRequestProfile(
         if (BrowserFamily == Chromium ? !hasAllClientHints : hasAnyClientHint) return false;
         if (hasAllClientHints && new[] { SecChUa!, SecChUaMobile!, SecChUaPlatform! }.Any(IsUnsafeHeaderValue))
             return false;
-        if (BrowserFamily == Chromium && SecChUaPlatform != $"\"{Platform}\"") return false;
-
-        using var request = new HttpRequestMessage();
-        Apply(request);
-        return request.Headers.Contains("User-Agent")
-            && request.Headers.Contains("Accept-Language")
-            && request.Headers.Contains("Accept-Encoding");
+        return BrowserFamily != Chromium || SecChUaPlatform == $"\"{Platform}\"";
     }
 
     internal void Apply(HttpRequestMessage request)

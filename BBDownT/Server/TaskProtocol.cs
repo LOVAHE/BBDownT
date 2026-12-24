@@ -60,7 +60,7 @@ internal sealed record TaskMessage(
         => line.StartsWith(Mark) ? JsonSerializer.Deserialize(line[1..], TaskProtocolJsonContext.Default.TaskMessage) : null;
 }
 
-[JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(TaskEnvelope))]
 [JsonSerializable(typeof(TaskMessage))]
 internal partial class TaskProtocolJsonContext : JsonSerializerContext;

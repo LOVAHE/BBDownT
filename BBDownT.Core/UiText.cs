@@ -38,7 +38,7 @@ public static class UiText
             configPath = OptionValue(args, i, "--config-file") ?? configPath;
         }
         if (fromArgs is not null) return fromArgs;
-        if (configPath is null && serverConfigPath is not null && IsServe(args) && ReadConfig(serverConfigPath) is { } fromServer)
+        if (configPath is null && serverConfigPath is not null && args.Contains("serve") && ReadConfig(serverConfigPath) is { } fromServer)
             return fromServer;
         return ReadConfig(configPath ?? defaultConfigPath);
     }
@@ -47,14 +47,7 @@ public static class UiText
     {
         var setting = FindSetting(args, defaultConfigPath, serverConfigPath);
         var auto = setting is null || setting.Trim().Equals("auto", StringComparison.OrdinalIgnoreCase);
-        Apply(auto && IsServe(args) ? "zh" : setting);
-    }
-
-    private static bool IsServe(IReadOnlyList<string> args)
-    {
-        foreach (var arg in args)
-            if (arg == "serve") return true;
-        return false;
+        Apply(auto && args.Contains("serve") ? "zh" : setting);
     }
 
     private static string? OptionValue(IReadOnlyList<string> args, int index, string name)

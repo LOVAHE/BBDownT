@@ -39,14 +39,14 @@ public class SubtitleSourceTests
     }
 
     [Fact]
-    public void MergeSubtitleSources_DeduplicatesAndKeepsUsableTracks()
+    public void MergeSubtitles_DeduplicatesAndKeepsUsableTracks()
     {
         var first = new Subtitle { id = "7", lan = "zh", url = "//subtitle.example/a.json", path = "" };
         var duplicate = new Subtitle { id = "7", lan = "zh", url = "https://subtitle.example/other.json", path = "" };
         var empty = new Subtitle { id = "8", lan = "en", url = "", path = "" };
         var second = new Subtitle { lan = "en", url = "https://subtitle.example/en.json", path = "" };
 
-        var merged = SubUtil.MergeSubtitleSources([[first, empty], [duplicate, second]], "123", "456");
+        var merged = SubUtil.MergeSubtitles([first, empty, duplicate, second], "123", "456");
 
         Assert.Equal(2, merged.Count);
         Assert.Equal("https://subtitle.example/a.json", merged[0].url);
@@ -93,7 +93,7 @@ public class SubtitleSourceTests
         var broken = new Subtitle { id = "7", lan = "zh", url = "//subtitle.bilibili.com/unknown", path = "" };
         var valid = new Subtitle { id = "7", lan = "zh", url = SubtitleUrlResolverTests.CdnUrl, path = "" };
 
-        var subtitle = Assert.Single(SubUtil.MergeSubtitleSources([[broken, valid]], "123", "456"));
+        var subtitle = Assert.Single(SubUtil.MergeSubtitles([broken, valid], "123", "456"));
 
         Assert.Same(valid, subtitle);
     }
@@ -106,7 +106,7 @@ public class SubtitleSourceTests
             lan = i == 3 ? "EN" : "en", url = $"https://subtitle.example/{i}.ass", path = "old.ass",
             id = i == 0 ? "2" : i == 2 ? "2.2" : null
         }).ToList();
-        var merged = SubUtil.MergeSubtitleSources([subtitles], "123", "456");
+        var merged = SubUtil.MergeSubtitles(subtitles, "123", "456");
 
         Assert.Equal(4, merged.Select(s => s.path).Distinct(StringComparer.OrdinalIgnoreCase).Count());
         Assert.All(merged, s => Assert.EndsWith(".ass", s.path));

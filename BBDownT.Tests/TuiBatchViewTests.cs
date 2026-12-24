@@ -25,7 +25,7 @@ public class TuiBatchViewTests
         states[2].Error = "需要大会员";
         states[3].Status = TuiApp.ItemStatus.Running;
 
-        var view = Plain(TuiApp.BatchLines("示例合集", "1080P 高清 HEVC", states, true, "个视频", 0.5, 2 * 1024 * 1024));
+        var view = Plain(TuiApp.BatchLines("示例合集", "1080P 高清 HEVC", states, true, 0.5, 2 * 1024 * 1024));
 
         Assert.Contains("已完成 2 个", view);
         Assert.Contains("✗ 视频 3  需要大会员", view);
@@ -44,7 +44,7 @@ public class TuiBatchViewTests
         states[0].Size = 1024 * 1024;
         states[1].Status = TuiApp.ItemStatus.Running;
 
-        var view = Plain(TuiApp.BatchLines("合集标题", "480P 清晰 HEVC", states, false, "P", 0.25, 0));
+        var view = Plain(TuiApp.BatchLines("合集标题", "480P 清晰 HEVC", states, false, 0.25, 0));
 
         Assert.Contains("✓ P1  视频 1  1.0 MB", view);
         Assert.Contains("↓ P2  视频 2", view);

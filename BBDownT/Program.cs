@@ -8,8 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using static BBDownT.Core.Entity.Entity;
 using static BBDownT.BBDownTUtil;
-using static BBDownT.BBDownTDownloadUtil;
-using static BBDownT.Core.Parser;
 using static BBDownT.Core.Logger;
 using System.Linq;
 using System.Text.Json;
@@ -21,7 +19,6 @@ using System.CommandLine.Help;
 using BBDownT.Core.Entity;
 using BBDownT.Server;
 using System.Globalization;
-using AudioMaterial = BBDownT.Core.Entity.Entity.AudioMaterial;
 
 namespace BBDownT;
 
@@ -453,9 +450,7 @@ partial class Program
 
     internal static bool ServerDebug { get; set; }
 
-    public static (Dictionary<string, byte> encodingPriority, Dictionary<string, int> dfnPriority, string? firstEncoding,
-        bool downloadDanmaku, BBDownTDanmakuFormat[] downloadDanmakuFormats, int delay)
-        SetUpWork(MyOption myOption)
+    public static WorkSettings SetUpWork(MyOption myOption)
     {
         //处理废弃选项
         HandleDeprecatedOptions(myOption);
@@ -492,7 +487,7 @@ partial class Program
 
         LogDebug("AppDirectory: {0}", APP_DIR);
         LogDebug(T("运行参数：{0}", "Options: {0}"), JsonSerializer.Serialize(myOption, SourceGenerationContext.Default.MyOption));
-        return (encodingPriority, dfnPriority, firstEncoding, downloadDanmaku, downloadDanmakuFormats, delay);
+        return new WorkSettings(encodingPriority, dfnPriority, firstEncoding, downloadDanmaku, downloadDanmakuFormats, delay);
     }
 
     private static void TrustConfiguredCookieHosts(MyOption myOption)
@@ -632,8 +627,8 @@ partial class Program
         return (write ?? ((destination, text) => File.WriteAllTextAsync(destination, text)))(path, content);
     }
 
-    public static async Task DownloadPagesAsync(MyOption myOption, VInfo vInfo, Dictionary<string, byte> encodingPriority, Dictionary<string, int> dfnPriority,
-        string? firstEncoding, bool downloadDanmaku, BBDownTDanmakuFormat[] downloadDanmakuFormats, string fetchedAid, int delay, string apiType, DownloadTask? relatedTask = null)
+    public static async Task DownloadPagesAsync(MyOption myOption, VInfo vInfo, WorkSettings settings, string fetchedAid, string apiType,
+        DownloadTask? relatedTask = null, Func<string, string, string?, Task<ParsedResult>>? fetchTracks = null)
     {
         // Compose legacy side effects here; the runner only owns page scheduling.
         List<string>? selectedPages = GetSelectedPages(myOption, vInfo);
@@ -661,13 +656,13 @@ partial class Program
             Log(T("已选择配音版本，不读写默认配音的下载归档；常规混流模式按带语言后缀的输出文件检查是否已下载。", "A dubbing language is selected, so the download archive for the default audio is skipped; in regular mux mode, existing output files with the language suffix are checked instead."));
         try
         {
-            await runner.RunAsync(plan.Pages, useAidArchive && ReadsMediaArchive(myOption), delay,
+            await runner.RunAsync(plan.Pages, useAidArchive && ReadsMediaArchive(myOption), settings.DelayPerPage,
                 async page =>
                 {
                     relatedTask?.StartPart(new TaskPart(plan.Pages.IndexOf(page) + 1, plan.Pages.Count));
                     using var directory = relatedTask?.Claim?.Invoke(page.DownloadId);
-                    return await ObservePageAsync(relatedTask, page, () => DownloadPageAsync(page, myOption, vInfo, plan.Pages, plan.IsMultiPage, encodingPriority, dfnPriority, firstEncoding,
-                        downloadDanmaku, downloadDanmakuFormats, plan.SavePathFormat, fetchedAid, apiType, relatedTask, subtitleSession));
+                    return await ObservePageAsync(relatedTask, page, () => new PageDownload(page, myOption, vInfo, plan, settings,
+                        fetchedAid, apiType, relatedTask, subtitleSession, fetchTracks).RunAsync());
                 },
                 vInfo.PagesInfo, archiveVariant: GetArchiveVariant(myOption), skipped: page =>
                 {
@@ -753,483 +748,6 @@ partial class Program
         }
     }
 
-    private static async Task<DownloadPageOutcome> DownloadPageAsync(Page p, MyOption myOption, VInfo vInfo, List<Page> selectedPagesInfo, bool multiPage, Dictionary<string, byte> encodingPriority, Dictionary<string, int> dfnPriority,
-        string? firstEncoding, bool downloadDanmaku, BBDownTDanmakuFormat[] downloadDanmakuFormats, string savePathFormat, string aidOri, string apiType, DownloadTask? relatedTask = null, SubtitleSelection.Session? subtitleSession = null)
-    {
-        string desc = string.IsNullOrEmpty(p.desc) ? vInfo.Desc : p.desc;
-        var pagesCount = vInfo.PagesInfo.Count;
-        List<Subtitle> subtitleInfo = [];
-        string title = vInfo.Title;
-        string pic = vInfo.Pic;
-        long pubTime = vInfo.PubTime;
-        bool selected = false; //用户是否已经手动选择过了轨道
-        Video? chosenVideo = null;
-        Audio? chosenAudio = null;
-        var pageRetry = new PageDownloadRetry();
-        TimeSpan retryDelay;
-        var progressiveSelection = new ProgressiveStreamSelection();
-        var requestedAudioLanguage = AudioLanguageSelection.Normalize(myOption.AudioLanguage);
-        var recordedPaths = new HashSet<string>();
-        void RecordSavePath(string path)
-        {
-            if (recordedPaths.Add(path)) relatedTask?.AddSavePath(path);
-        }
-        Task<ParsedResult> FetchTracks(string? language, string? quality = null) =>
-            ExtractTracksAsync(aidOri, p.aid, p.cid, p.epid, myOption.UseTvApi, myOption.UseIntlApi,
-                myOption.UseAppApi, firstEncoding ?? string.Empty, quality ?? progressiveSelection.RequestedQuality, language,
-                vInfo.IntlSeasonId);
-        downloadPage:
-        try
-        {
-            // Resolve an explicit language before creating or downloading artifacts.
-            var languageTracks = requestedAudioLanguage is null ? null
-                : await AudioLanguageSelection.FetchAsync(requestedAudioLanguage, language => FetchTracks(language));
-            if (!myOption.SubOnly && !myOption.UseIntlApi)
-            {
-                LogDebug(T("尝试获取章节信息...", "Fetching chapters..."));
-                p.points = await FetchPointsAsync(p.cid, p.aid);
-            }
-
-            string videoPath = AudioLanguageSelection.WithLanguageSuffix($"{p.DownloadId}/{p.DownloadId}.P{p.index}.{p.cid}.mp4", requestedAudioLanguage);
-            string audioPath = AudioLanguageSelection.WithLanguageSuffix($"{p.DownloadId}/{p.DownloadId}.P{p.index}.{p.cid}.m4a", requestedAudioLanguage);
-            var coverPath = $"{p.DownloadId}/{p.DownloadId}.jpg";
-            if (!myOption.OnlyShowInfo)
-            {
-                videoPath = OutputPathPolicy.ResolveArtifact(videoPath, myOption.RestrictedOutputRoot);
-                audioPath = OutputPathPolicy.ResolveArtifact(audioPath, myOption.RestrictedOutputRoot);
-                if (!myOption.SkipCover)
-                    coverPath = OutputPathPolicy.ResolveArtifact(coverPath, myOption.RestrictedOutputRoot);
-            }
-
-            //处理文件夹以.结尾导致的异常情况
-            if (title.EndsWith('.')) title += "_fix";
-            //处理文件夹以.开头导致的异常情况
-            if (title.StartsWith('.')) title = "_" + title;
-
-            if (!myOption.SkipSubtitle && !myOption.DanmakuOnly && !myOption.CoverOnly)
-            {
-                var availableSubtitles = await SubUtil.GetSubtitlesAsync(p.DownloadId, p.cid, p.epid, myOption.UseIntlApi);
-                subtitleInfo = SubtitleSelection.Choose(availableSubtitles, myOption, Console.In, Console.Out, subtitleSession);
-                if (!myOption.OnlyShowInfo)
-                    foreach (var subtitle in subtitleInfo)
-                        subtitle.path = OutputPathPolicy.ResolveArtifact(subtitle.path, myOption.RestrictedOutputRoot);
-            }
-            if (myOption.OnlyShowInfo && myOption.SubOnly) return DownloadPageOutcome.InfoOnly;
-
-            // International covers are public metadata and do not require a
-            // successful, region-authorized media playback request.
-            if (myOption.UseIntlApi && myOption.CoverOnly)
-                return await DownloadCoverOnlyAsync(p, myOption, pic,
-                    () => FormatSavePath(savePathFormat, title, null, null, p, pagesCount, apiType, pubTime, myOption.RestrictedOutputRoot),
-                    relatedTask, RecordSavePath);
-
-            // Resolve media before creating download artifacts, so a preview
-            // cannot be saved or archived as a completed episode.
-            var parsedResult = myOption.SubOnly ? new ParsedResult()
-                : languageTracks ?? await FetchTracks(null);
-            if (StopPreviewDownload(myOption, parsedResult)) return DownloadPageOutcome.Failed;
-            if (parsedResult.IsPreviewOnly) LogWarn(T("当前接口仅提供试看片段。", "This API only returns a preview clip."));
-
-            //处理封面&&字幕
-            if (!myOption.OnlyShowInfo)
-            {
-                if (!myOption.DanmakuOnly && !myOption.CoverOnly && !Directory.Exists(p.DownloadId))
-                {
-                    Directory.CreateDirectory(p.DownloadId);
-                }
-                if (!myOption.SkipCover && !myOption.SubOnly && !File.Exists(coverPath) && !myOption.DanmakuOnly && !myOption.CoverOnly)
-                {
-                    await DownloadCoverForMuxAsync(myOption, pic == "" ? p.cover! : pic, coverPath);
-                }
-
-                if (!myOption.SkipSubtitle && !myOption.DanmakuOnly && !myOption.CoverOnly)
-                {
-                    foreach (Subtitle s in subtitleInfo)
-                    {
-                        Log(T($"下载字幕 {s.lan} => {SubUtil.GetSubtitleCode(s.lan).Item2}...", $"Downloading subtitles {s.lan} => {SubUtil.GetSubtitleCode(s.lan).Item2}..."));
-                        LogDebug(T("下载：{0}", "Downloading: {0}"), s.url);
-                        await SubUtil.SaveSubtitleAsync(s.url, s.path);
-                        if (myOption.SubOnly && File.Exists(s.path) && File.ReadAllText(s.path) != "")
-                        {
-                            var _outSubPath = FormatSavePath(savePathFormat, title, null, null, p, pagesCount, apiType, pubTime, myOption.RestrictedOutputRoot);
-                            var outputDirectory = Path.GetDirectoryName(_outSubPath);
-                            if (!string.IsNullOrEmpty(outputDirectory))
-                            {
-                                Directory.CreateDirectory(outputDirectory);
-                            }
-                            // Source paths use aid.cid.<language>[.<track>].<extension>.
-                            var suffix = Path.GetFileName(s.path).Split('.', 3)[2];
-                            _outSubPath = OutputPathPolicy.ResolveArtifact(Path.ChangeExtension(_outSubPath, suffix), myOption.RestrictedOutputRoot);
-                            File.Move(s.path, _outSubPath, true);
-                            RecordSavePath(_outSubPath);
-                        }
-                    }
-                }
-
-                if (myOption.SubOnly)
-                {
-                    DeleteEmptyDownloadDirectory(p.DownloadId);
-                    return DownloadPageOutcome.ExclusiveArtifact;
-                }
-            }
-
-            List<AudioMaterial> audioMaterial = [];
-            if (!p.points.Any())
-            {
-                p.points = parsedResult.ExtraPoints;
-            }
-            var sponsorAction = SponsorSegments.ParseAction(myOption.SponsorAction) ?? SponsorAction.None;
-            var skipSegments = sponsorAction is not (SponsorAction.Chapter or SponsorAction.Cut) ? [] : await FindSkipSegmentsAsync(myOption, p, vInfo.PagesInfo.Count == 1);
-            if (skipSegments.Count > 0 && sponsorAction == SponsorAction.Chapter)
-            {
-                Log(T($"空降助手：{SponsorSegments.Describe(skipSegments)}，写成章节", $"SponsorBlock: {SponsorSegments.Describe(skipSegments)}, written as chapters"));
-                p.points = SponsorSegments.MergeIntoChapters(p.points, skipSegments, p.dur);
-            }
-            var cutSegments = sponsorAction == SponsorAction.Cut ? skipSegments : [];
-            if (cutSegments.Count > 0) Log(T($"空降助手：{SponsorSegments.Describe(cutSegments)}，合并后剪掉", $"SponsorBlock: {SponsorSegments.Describe(cutSegments)}, cut after muxing"));
-
-            if (Config.DEBUG_LOG)
-            {
-                var debugPath = OutputPathPolicy.ResolveArtifact($"debug_{DateTime.Now:yyyyMMddHHmmssfff}.json", myOption.RestrictedOutputRoot);
-                File.WriteAllText(debugPath, parsedResult.WebJsonString);
-            }
-
-            var savePath = "";
-
-            var downloadConfig = new DownloadConfig()
-            {
-                UseAria2c = myOption.UseAria2c,
-                Aria2cArgs = myOption.Aria2cArgs,
-                ForceHttp = myOption.ForceHttp,
-                MultiThread = myOption.MultiThread,
-                RelatedTask = relatedTask,
-                RestrictedOutputRoot = myOption.RestrictedOutputRoot,
-            };
-
-            bool MuxAndCleanUp(string savePath, string videoPath, string audioPath, List<AudioMaterial> audioMaterial,
-                bool useMp4box, bool isHevc)
-            {
-                Log(T($"开始合并音视频{(subtitleInfo.Any() ? "和字幕" : "")}...", $"Muxing video and audio{(subtitleInfo.Any() ? " with subtitles" : "")}..."));
-                var muxed = MediaOutput.Write(savePath, staged =>
-                {
-                    var code = BBDownTMuxer.MuxAV(useMp4box, videoPath, audioPath, audioMaterial, staged,
-                        desc,
-                        vInfo.Title,
-                        p.ownerName ?? "",
-                        multiPage ? p.title : "",
-                        GetCoverForMux(myOption, coverPath),
-                        myOption.Language,
-                        subtitleInfo, myOption.AudioOnly, myOption.VideoOnly, p.points, p.pubTime, myOption.SimplyMux, isHevc, myOption.RestrictedOutputRoot);
-                    if (code != 0 || cutSegments.Count == 0) return code;
-                    var kept = SponsorSegments.KeptRanges(cutSegments, p.dur);
-                    return BBDownTMuxer.CutSegments(staged, cutSegments, p.dur, SponsorSegments.ShiftChapters(p.points, kept));
-                });
-                if (!muxed)
-                {
-                    LogError(T("合并失败", "Muxing failed"));
-                    return false;
-                }
-                using (relatedTask?.Claim?.Invoke(OutputOwnership.FileName))
-                    OutputOwnership.Default.Record(savePath, p);
-                Log(T("清理临时文件...", "Cleaning up temporary files..."));
-                Thread.Sleep(200);
-                MediaOutput.DeleteInput(videoPath, savePath);
-                MediaOutput.DeleteInput(audioPath, savePath);
-                foreach (var a in audioMaterial) MediaOutput.DeleteInput(a.path, savePath);
-                CleanUpPageFiles();
-                return true;
-            }
-
-            void CleanUpPageFiles()
-            {
-                foreach (var s in subtitleInfo) File.Delete(s.path);
-                if (!myOption.SkipCover && IsLastPageUsingDownloadDirectory(selectedPagesInfo, p))
-                    File.Delete(coverPath);
-                DeleteEmptyDownloadDirectory(p.DownloadId);
-            }
-
-            if ((parsedResult.VideoTracks.Any() || parsedResult.AudioTracks.Any()) && !parsedResult.Clips.Any())   //dash
-            {
-                if (parsedResult.VideoTracks.Count == 0)
-                {
-                    LogWarn(T("没有找到符合要求的视频流", "No matching video stream found"));
-                    if (myOption.VideoOnly) return DownloadPageOutcome.Failed;
-                }
-                if (parsedResult.AudioTracks.Count == 0)
-                {
-                    LogWarn(T("没有找到符合要求的音频流", "No matching audio stream found"));
-                    if (myOption.AudioOnly) return DownloadPageOutcome.Failed;
-                }
-
-                ApplyDashStreamSelection(myOption, parsedResult);
-
-                //排序
-                parsedResult.VideoTracks = SortTracks(parsedResult.VideoTracks, dfnPriority, encodingPriority, myOption.VideoAscending, myOption.EncodingPriorityFirst);
-                parsedResult.AudioTracks = PreferAudio(SortTracks(parsedResult.AudioTracks, encodingPriority, myOption.AudioAscending),
-                    myOption.PreferredAudioCodec, myOption.PreferredAudioBandwidth);
-                if (myOption.PageTracks?.GetValueOrDefault(p.index) is { } pageChoice)
-                {
-                    parsedResult.VideoTracks = PreferVideo(parsedResult.VideoTracks, pageChoice.Dfn, pageChoice.Codecs);
-                    parsedResult.AudioTracks = PreferAudio(parsedResult.AudioTracks, pageChoice.AudioCodec, pageChoice.AudioBandwidth);
-                }
-                parsedResult.BackgroundAudioTracks = SortTracks(parsedResult.BackgroundAudioTracks, encodingPriority, myOption.AudioAscending);
-                foreach (var role in parsedResult.RoleAudioList)
-                {
-                    role.audio = SortTracks(role.audio, encodingPriority, myOption.AudioAscending);
-                }
-
-                //打印轨道信息
-                if (!myOption.HideStreams)
-                {
-                    PrintAllTracksInfo(parsedResult, p.dur, myOption.OnlyShowInfo);
-                }
-
-                if (myOption.OnlyShowInfo || (!myOption.HideStreams && parsedResult.AudioLanguages.Count > 0))
-                {
-                    Console.WriteLine();
-                    AudioLanguageSelection.PrintAvailable(parsedResult, Console.Out);
-                    Console.WriteLine();
-                }
-
-                //仅展示 跳过下载
-                if (myOption.OnlyShowInfo)
-                {
-                    return DownloadPageOutcome.InfoOnly;
-                }
-
-                int vIndex = 0; //用户手动选择的视频序号
-                int aIndex = 0; //用户手动选择的音频序号
-
-                //选择轨道
-                if (ShouldPromptTrackSelection(myOption)
-                    && (!selected || !TryRestoreTrackChoice(parsedResult, chosenVideo, chosenAudio, ref vIndex, ref aIndex)))
-                {
-                    SelectTrackManually(parsedResult, ref vIndex, ref aIndex);
-                    chosenVideo = parsedResult.VideoTracks.ElementAtOrDefault(vIndex);
-                    chosenAudio = parsedResult.AudioTracks.ElementAtOrDefault(aIndex);
-                    selected = true;
-                }
-
-                Video? selectedVideo = parsedResult.VideoTracks.ElementAtOrDefault(vIndex);
-                Audio? selectedAudio = parsedResult.AudioTracks.ElementAtOrDefault(aIndex);
-                Audio? selectedBackgroundAudio = parsedResult.BackgroundAudioTracks.ElementAtOrDefault(aIndex);
-                var actualAudioLanguage = AudioLanguageSelection.Normalize(parsedResult.CurrentAudioLanguage)
-                    ?? AudioLanguageSelection.Normalize(parsedResult.DefaultAudioLanguage) ?? requestedAudioLanguage;
-
-                LogDebug("Format Before: " + savePathFormat);
-                savePath = FormatSavePath(savePathFormat, title, selectedVideo, selectedAudio, p, pagesCount, apiType, pubTime, myOption.RestrictedOutputRoot);
-                savePath = AudioLanguageSelection.OutputPath(savePath, requestedAudioLanguage, myOption.AudioOnly && !myOption.VideoOnly,
-                    myOption.VideoOnly && !myOption.AudioOnly);
-                savePath = OutputPathPolicy.ResolveArtifact(savePath, myOption.RestrictedOutputRoot);
-                using var output = relatedTask?.Claim?.Invoke(Path.GetFullPath(savePath));
-                savePath = OutputPathPolicy.ResolveArtifact(OutputOwnership.Default.Resolve(savePath, p, pagesCount > 1), myOption.RestrictedOutputRoot);
-                LogDebug("Format After: " + savePath);
-
-                var cachedOutput = ShouldUseMuxedOutputCache(myOption, savePath) ? savePath
-                    : FindLegacyOutput(myOption, savePath, savePathFormat, title, selectedVideo, selectedAudio, p, pagesCount,
-                        apiType, pubTime, requestedAudioLanguage);
-                if (await DownloadExclusiveArtifactsAsync(p, myOption, pic, cachedOutput ?? savePath, downloadDanmaku,
-                        downloadDanmakuFormats, relatedTask, RecordSavePath) is { } exclusiveOutcome)
-                    return exclusiveOutcome;
-
-                Log(T($"已选择的流:", $"Selected streams:"));
-                PrintSelectedTrackInfo(selectedVideo, selectedAudio, p.dur);
-
-                //处理PCDN
-                HandlePcdn(myOption, selectedVideo, selectedAudio);
-
-                if (cachedOutput is not null)
-                {
-                    Log(T($"{cachedOutput}已存在, 跳过下载...", $"{cachedOutput} already exists, skipping download..."));
-                    relatedTask?.AddSavePath(cachedOutput);
-                    CleanUpPageFiles();
-                    return DownloadPageOutcome.AlreadyExists;
-                }
-
-                var useMp4box = myOption.UseMP4box;
-                if (selectedVideo != null)
-                {
-                    //杜比视界, 若ffmpeg版本小于5.0, 使用mp4box封装
-                    if (selectedVideo.id == "126" && !useMp4box && !myOption.SkipMux && !CheckFFmpegDOVI())
-                    {
-                        if (ResolveMp4box() is null)
-                        {
-                            LogError(T("检测到杜比视界清晰度且您的ffmpeg版本小于5.0, 需要mp4box混流, 但找不到可执行的mp4box文件", "Dolby Vision needs MP4Box for muxing with ffmpeg older than 5.0, but no MP4Box executable was found"));
-                            return DownloadPageOutcome.Failed;
-                        }
-                        LogWarn(T($"检测到杜比视界清晰度且您的ffmpeg版本小于5.0,将使用mp4box混流...", $"Dolby Vision with ffmpeg older than 5.0; muxing with MP4Box..."));
-                        useMp4box = true;
-                    }
-                }
-
-                var mainTracks = new List<Func<DownloadConfig, Task>>();
-                if (selectedVideo != null)
-                {
-                    var videoTrack = selectedVideo;
-                    mainTracks.Add(config =>
-                    {
-                        Log(T($"开始下载P{p.index}视频...", $"Downloading P{p.index} video..."));
-                        return DownloadTrackAsync(videoTrack.baseUrl, videoPath, config, video: true,
-                            resourceIdentity: GetTrackResumeIdentity(p, apiType, "video", video: videoTrack));
-                    });
-                }
-
-                if (selectedAudio != null)
-                {
-                    var audioTrack = selectedAudio;
-                    mainTracks.Add(config =>
-                    {
-                        Log(T($"开始下载P{p.index}音频...", $"Downloading P{p.index} audio..."));
-                        return DownloadTrackAsync(audioTrack.baseUrl, audioPath, config, video: false,
-                            resourceIdentity: GetTrackResumeIdentity(p, apiType, "audio", audio: audioTrack, variant: actualAudioLanguage));
-                    });
-                }
-                relatedTask?.StartDownload(0, 1);
-                await DownloadTracksAsync(mainTracks, downloadConfig);
-
-                if (selectedBackgroundAudio != null)
-                {
-                    var backgroundPath = $"{p.DownloadId}/{p.DownloadId}.{p.cid}.P{p.index}.back_ground.m4a";
-                    Log(T($"开始下载P{p.index}背景配音...", $"Downloading P{p.index} background audio..."));
-                    await DownloadTrackAsync(selectedBackgroundAudio.baseUrl, backgroundPath, downloadConfig, video: false,
-                        resourceIdentity: GetTrackResumeIdentity(p, apiType, "background-audio", audio: selectedBackgroundAudio,
-                            variant: actualAudioLanguage));
-                    audioMaterial.Add(new AudioMaterial("背景音频", "", backgroundPath));
-                }
-
-                if (parsedResult.RoleAudioList.Any())
-                {
-                    foreach (var role in parsedResult.RoleAudioList)
-                    {
-                        var roleAudio = role.audio.ElementAtOrDefault(aIndex) ?? role.audio.FirstOrDefault();
-                        if (roleAudio is null) continue;
-                        Log(T($"开始下载P{p.index}配音[{role.title}]...", $"Downloading P{p.index} dubbing [{role.title}]..."));
-                        await DownloadTrackAsync(roleAudio.baseUrl, role.path, downloadConfig, video: false,
-                            resourceIdentity: GetTrackResumeIdentity(p, apiType, "role-audio", audio: roleAudio,
-                                variant: (actualAudioLanguage ?? "") + ":" + role.title + ":" + role.personName));
-                        audioMaterial.Add(new AudioMaterial(role));
-                    }
-                }
-
-                Log(T($"下载P{p.index}完毕", $"Downloaded P{p.index}"));
-                if (!parsedResult.VideoTracks.Any()) videoPath = "";
-                if (!parsedResult.AudioTracks.Any()) audioPath = "";
-                if (myOption.SkipMux)
-                {
-                    RecordDownloadedStreams(
-                        relatedTask,
-                        [videoPath, audioPath, .. audioMaterial.Select(material => material.path)]);
-                    return DownloadPageOutcome.Partial;
-                }
-                if (!MuxAndCleanUp(savePath, videoPath, audioPath, audioMaterial, useMp4box,
-                        selectedVideo?.codecs == "HEVC"))
-                    return DownloadPageOutcome.Failed;
-            }
-            else if (parsedResult.Clips.Any() && parsedResult.Dfns.Any())   //flv
-            {
-                if (!CanUseProgressiveStream(myOption))
-                {
-                    LogError(T("当前接口仅返回包含音视频的合并流，无法分别下载主视频流和主音频流", "This API only returns combined audio/video streams, so video and audio can't be downloaded separately"));
-                    return DownloadPageOutcome.Failed;
-                }
-                if (ShouldPromptTrackSelection(myOption) && !selected)
-                {
-                    parsedResult = await progressiveSelection.ChooseAsync(parsedResult,
-                        quality => FetchTracks(null, quality), Console.In, Console.Out);
-                    if (StopPreviewDownload(myOption, parsedResult)) return DownloadPageOutcome.Failed;
-                    if (!p.points.Any()) p.points = parsedResult.ExtraPoints;
-                    selected = true;
-                }
-
-                parsedResult.VideoTracks = SortTracks(parsedResult.VideoTracks, dfnPriority, encodingPriority, myOption.VideoAscending, myOption.EncodingPriorityFirst);
-                var clips = parsedResult.Clips;
-
-                Log(T($"共计{parsedResult.VideoTracks.Count}条流(共有{clips.Count}个分段).", $"Streams: {parsedResult.VideoTracks.Count} ({clips.Count} segments)"));
-                int index = 0;
-                foreach (var v in parsedResult.VideoTracks)
-                {
-                    LogColor($"{index++}. [{QualityNames.Display(v.dfn)}] [{v.res}] [{v.codecs}] [{v.fps}] [~{v.size / 1024 / v.dur * 8:00} kbps] [{FormatFileSize(v.size)}]".Replace("[] ", ""), false);
-                    if (myOption.OnlyShowInfo)
-                    {
-                        clips.ForEach(Console.WriteLine);
-                    }
-                }
-                if (myOption.OnlyShowInfo || (!myOption.HideStreams && parsedResult.AudioLanguages.Count > 0))
-                {
-                    Console.WriteLine();
-                    AudioLanguageSelection.PrintAvailable(parsedResult, Console.Out);
-                    Console.WriteLine();
-                }
-                if (myOption.OnlyShowInfo) return DownloadPageOutcome.InfoOnly;
-                savePath = FormatSavePath(savePathFormat, title, parsedResult.VideoTracks.FirstOrDefault(), null, p, pagesCount, apiType, pubTime, myOption.RestrictedOutputRoot);
-                savePath = AudioLanguageSelection.OutputPath(savePath, null, myOption.AudioOnly, myOption.VideoOnly && !myOption.AudioOnly);
-                using var output = relatedTask?.Claim?.Invoke(Path.GetFullPath(savePath));
-                savePath = OutputPathPolicy.ResolveArtifact(OutputOwnership.Default.Resolve(savePath, p, pagesCount > 1), myOption.RestrictedOutputRoot);
-                var cachedOutput = ShouldUseMuxedOutputCache(myOption, savePath) ? savePath
-                    : FindLegacyOutput(myOption, savePath, savePathFormat, title, parsedResult.VideoTracks.FirstOrDefault(), null, p,
-                        pagesCount, apiType, pubTime, null);
-                if (await DownloadExclusiveArtifactsAsync(p, myOption, pic, cachedOutput ?? savePath, downloadDanmaku,
-                        downloadDanmakuFormats, relatedTask, RecordSavePath) is { } exclusiveOutcome)
-                    return exclusiveOutcome;
-                if (cachedOutput is not null)
-                {
-                    Log(T($"{cachedOutput}已存在, 跳过下载...", $"{cachedOutput} already exists, skipping download..."));
-                    relatedTask?.AddSavePath(cachedOutput);
-                    CleanUpPageFiles();
-                    return DownloadPageOutcome.AlreadyExists;
-                }
-                var pad = string.Empty.PadRight(clips.Count.ToString().Length, '0');
-                var files = new List<string>();
-                for (int i = 0; i < clips.Count; i++)
-                {
-                    var link = clips[i];
-                    videoPath = $"{p.DownloadId}/{p.DownloadId}.P{p.index}.{p.cid}.{i.ToString(pad)}.mp4";
-                    files.Add(videoPath);
-                    relatedTask?.StartDownload(i, clips.Count);
-                    Log(T($"开始下载P{p.index}视频, 片段({(i + 1).ToString(pad)}/{clips.Count})...", $"Downloading P{p.index} video, segment {(i + 1).ToString(pad)}/{clips.Count}..."));
-                    await DownloadTrackAsync(link, videoPath, downloadConfig, video: true,
-                        resourceIdentity: GetTrackResumeIdentity(p, apiType, "progressive-video",
-                            video: parsedResult.VideoTracks.FirstOrDefault(), variant: i.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-                }
-                Log(T($"下载P{p.index}完毕", $"Downloaded P{p.index}"));
-                Log(T("开始合并分段...", "Merging segments..."));
-                videoPath = $"{p.DownloadId}/{p.DownloadId}.P{p.index}.{p.cid}.mp4";
-                BBDownTMuxer.MergeFLV(files.ToArray(), videoPath);
-                if (myOption.SkipMux)
-                {
-                    if (!IsUsableArtifact(videoPath)) return DownloadPageOutcome.Failed;
-                    RecordDownloadedStreams(relatedTask, videoPath);
-                    return DownloadPageOutcome.Partial;
-                }
-                if (!MuxAndCleanUp(savePath, videoPath, "", audioMaterial, false, false))
-                    return DownloadPageOutcome.Failed;
-            }
-            else
-            {
-                if (BilibiliApi.GetError(parsedResult.WebJsonString, T("获取播放地址", "Fetching playback URL")) is { } playError) throw playError;
-                LogError(PartNotParsed);
-                if (parsedResult.WebJsonString.Length < 100)
-                {
-                    LogError(parsedResult.WebJsonString);
-                }
-                LogDebug("{0}", parsedResult.WebJsonString);
-                return DownloadPageOutcome.Failed;
-            }
-
-            if (!string.IsNullOrWhiteSpace(savePath)) {
-                relatedTask?.AddSavePath(savePath);
-            }
-            return DownloadPageOutcome.Completed;
-        }
-        catch (Exception ex) when (pageRetry.TryGetDelay(ex, out retryDelay))
-        {
-            LogError(ErrorText.Describe(ex));
-            LogWarn(T($"下载出现异常，{retryDelay.TotalSeconds:0}秒后重新解析此分P并续传...", $"Download error; re-fetching this part and resuming in {retryDelay.TotalSeconds:0}s..."));
-            await Task.Delay(retryDelay);
-            goto downloadPage;
-        }
-    }
-
     internal static string PartNotParsed
         => T("解析此分P失败(建议--debug查看详细信息)", "Failed to parse this part (use --debug for details)");
 
@@ -1244,58 +762,8 @@ partial class Program
     internal static bool ShouldPromptTrackSelection(MyOption option)
         => option.Interactive && !option.OnlyShowInfo && !option.CoverOnly && !option.DanmakuOnly;
 
-    private static async Task<DownloadPageOutcome?> DownloadExclusiveArtifactsAsync(Page p, MyOption myOption, string pic,
-        string savePath, bool downloadDanmaku, BBDownTDanmakuFormat[] downloadDanmakuFormats,
-        DownloadTask? relatedTask, Action<string> recordSavePath)
-    {
-        if (downloadDanmaku)
-        {
-            var saved = await DownloadDanmakuAsync(p.cid, savePath, downloadDanmakuFormats, myOption, relatedTask, recordSavePath);
-            if (myOption.DanmakuOnly)
-                return saved ? DownloadPageOutcome.ExclusiveArtifact : DownloadPageOutcome.Failed;
-        }
-
-        if (!myOption.CoverOnly) return null;
-        return await DownloadCoverOnlyAsync(p, myOption, pic, () => savePath, relatedTask, recordSavePath);
-    }
-
-    private static async Task<DownloadPageOutcome> DownloadCoverOnlyAsync(Page p, MyOption myOption, string? pic,
-        Func<string> outputPath, DownloadTask? relatedTask, Action<string> recordSavePath)
-    {
-        var coverUrl = string.IsNullOrEmpty(pic) ? p.cover : pic;
-        if (string.IsNullOrWhiteSpace(coverUrl))
-        {
-            LogWarn(T("当前视频没有可下载的封面", "This video has no cover to download"));
-            return DownloadPageOutcome.Failed;
-        }
-        if (myOption.OnlyShowInfo)
-        {
-            Log(T($"封面地址: {coverUrl}", $"Cover URL: {coverUrl}"));
-            return DownloadPageOutcome.InfoOnly;
-        }
-        var coverPath = Path.ChangeExtension(outputPath(), GetCoverExtension(coverUrl));
-        await DownloadFileAsync(coverUrl, coverPath, ArtifactDownloadConfig(myOption, relatedTask));
-        if (!IsUsableArtifact(coverPath))
-        {
-            LogWarn(T("封面下载未生成有效文件", "Cover download produced no valid file"));
-            return DownloadPageOutcome.Failed;
-        }
-        recordSavePath(coverPath);
-        return DownloadPageOutcome.ExclusiveArtifact;
-    }
-
     internal static string GetCoverExtension(string url)
         => Path.GetExtension(Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.AbsolutePath : url);
-
-    private static async Task<bool> DownloadDanmakuAsync(string cid, string savePath, BBDownTDanmakuFormat[] formats,
-        MyOption myOption, DownloadTask? relatedTask, Action<string> recordSavePath)
-    {
-        var xmlPath = Path.ChangeExtension(savePath, ".xml");
-        var assPath = OutputPathPolicy.ResolveArtifact(Path.ChangeExtension(savePath, ".ass"), myOption.RestrictedOutputRoot);
-        Log(T("正在下载弹幕Xml文件", "Downloading danmaku XML"));
-        await DownloadFileAsync($"https://comment.bilibili.com/{cid}.xml", xmlPath, ArtifactDownloadConfig(myOption, relatedTask));
-        return await SaveDanmakuAsync(xmlPath, assPath, formats, recordSavePath);
-    }
 
     internal static async Task<bool> SaveDanmakuAsync(string xmlPath, string assPath, BBDownTDanmakuFormat[] formats,
         Action<string> recordSavePath)

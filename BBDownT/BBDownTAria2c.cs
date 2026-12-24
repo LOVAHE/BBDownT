@@ -3,10 +3,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Security;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
-using System.Xml.Linq;
 using static BBDownT.Core.UiText;
 
 namespace BBDownT;
@@ -42,10 +42,7 @@ static partial class BBDownTAria2c
         => await RunCommandCodeAsync(ARIA2C, BuildDownloadArguments(url, path, extraArgs, size: size), BuildMetalink(url, path, size));
 
     internal static string? BuildMetalink(string url, string path, long? size) => size is null ? null
-        : new XElement(Metalink + "metalink", new XElement(Metalink + "file", new XAttribute("name", Path.GetFileName(path)),
-            new XElement(Metalink + "size", size), new XElement(Metalink + "url", url))).ToString(SaveOptions.DisableFormatting);
-
-    private static readonly XNamespace Metalink = "urn:ietf:params:xml:ns:metalink";
+        : $"""<metalink xmlns="urn:ietf:params:xml:ns:metalink"><file name="{SecurityElement.Escape(Path.GetFileName(path))}"><size>{size}</size><url>{SecurityElement.Escape(url)}</url></file></metalink>""";
 
     internal sealed record CapturedResult(int ExitCode, string? Reason);
 

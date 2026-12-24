@@ -74,6 +74,104 @@ public class AppHelperMessageTests
         Assert.Equal("https://cdn.test/full-role.m4s", Assert.Single(role.audio).baseUrl);
     }
 
+    [Fact]
+    public void ConvertToDashJson_WritesExactWebJson()
+    {
+        var flac = CreateAudio(30251, "flac");
+        flac.BackupUrl.Add("https://backup.test/flac.m4s");
+        var reply = new PlayViewReply
+        {
+            VideoInfo = new VideoInfo
+            {
+                Timelength = 10000,
+                StreamList =
+                {
+                    new StreamItem
+                    {
+                        StreamInfo = new StreamInfo { Quality = 80 },
+                        DashVideo = new DashVideo
+                        {
+                            BaseUrl = "https://cdn.test/avc.m4s?a=1&b=2",
+                            BackupUrl = { "https://backup.test/1.m4s", "https://backup.test/2.m4s" },
+                            Bandwidth = 1000,
+                            Codecid = 7
+                        }
+                    },
+                    new StreamItem
+                    {
+                        StreamInfo = new StreamInfo { Quality = 120 },
+                        DashVideo = new DashVideo { BaseUrl = "https://cdn.test/hevc.m4s", Size = 5000, Codecid = 12 }
+                    },
+                    new StreamItem
+                    {
+                        StreamInfo = new StreamInfo { Quality = 127 },
+                        DashVideo = new DashVideo { Codecid = 13 }
+                    },
+                    new StreamItem
+                    {
+                        StreamInfo = new StreamInfo { Quality = 64 },
+                        SegmentVideo = new SegmentVideo
+                        {
+                            Segment = { new ResponseUrl { Url = "https://cdn.test/segment.flv" } }
+                        }
+                    }
+                },
+                DashAudio = { CreateAudio(30280, "main") },
+                Dolby = new DolbyItem { Audio = CreateAudio(30250, "dolby") },
+                Flac = new DolbyItem { Audio = flac }
+            },
+            Business = new BusinessInfo
+            {
+                IsPreview = true,
+                ClipInfo = { new ClipInfo { Start = 1, End = 2, ToastText = "片头" }, new ClipInfo() }
+            },
+            PlayExtInfo = new PlayExtInfo
+            {
+                PlayDubbingInfo = new PlayDubbingInfo
+                {
+                    BackgroundAudio = new AudioMaterialProto { Audio = { CreateAudio(1, "background") } },
+                    RoleAudioList =
+                    {
+                        new RoleAudioProto
+                        {
+                            AudioMaterialList =
+                            {
+                                new AudioMaterialProto
+                                {
+                                    AudioId = "role-1",
+                                    Title = "Role",
+                                    Edition = "Edition",
+                                    PersonName = "Person",
+                                    Audio = { CreateAudio(2, "role") }
+                                },
+                                new AudioMaterialProto { AudioId = "role-2", Edition = "Edition" }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+
+        var expected =
+            """{"code":0,"message":"0","ttl":1,"data":{"timelength":10000,"dash":{"video":[""" +
+            """{"id":80,"base_url":"https://cdn.test/avc.m4s?a=1\u0026b=2","backup_url":""" +
+            """["https://backup.test/1.m4s","https://backup.test/2.m4s"],"bandwidth":1000,"codecid":7},""" +
+            """{"id":120,"base_url":"https://cdn.test/hevc.m4s","backup_url":[],"bandwidth":4000,"codecid":12},""" +
+            """{"id":127,"base_url":"","backup_url":[],"bandwidth":0,"codecid":13}],"audio":[""" +
+            """{"id":30280,"base_url":"https://cdn.test/main.m4s","backup_url":[],"bandwidth":192000,"codecs":"M4A"},""" +
+            """{"id":30251,"base_url":"https://cdn.test/flac.m4s","backup_url":""" +
+            """["https://backup.test/flac.m4s"],"bandwidth":192000,"codecs":"FLAC"},""" +
+            """{"id":30250,"base_url":"https://cdn.test/dolby.m4s","backup_url":[],"bandwidth":192000,"codecs":"E-AC-3"}""" +
+            """]},"clip_info_list":[{"start":1,"end":2,"toastText":"\u7247\u5934"},""" +
+            """{"start":0,"end":0,"toastText":""}],"is_preview":true},"dubbing_info":{"background_audio":[""" +
+            """{"id":1,"base_url":"https://cdn.test/background.m4s","backup_url":[],"bandwidth":192000,"codecs":"M4A"}""" +
+            """],"role_audio_list":[{"audio_id":"role-1","title":"Role","person_name":"Person","audio":[""" +
+            """{"id":2,"base_url":"https://cdn.test/role.m4s","backup_url":[],"bandwidth":192000,"codecs":"M4A"}]},""" +
+            """{"audio_id":"role-2","title":"role-2","person_name":"Edition","audio":[]}]}}""";
+
+        Assert.Equal(expected, AppHelper.ConvertToDashJson(reply));
+    }
+
     private static PlayViewReply CreatePlaybackReply(bool? preview)
     {
         var reply = new PlayViewReply

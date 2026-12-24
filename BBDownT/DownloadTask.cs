@@ -155,7 +155,6 @@ public sealed class DownloadTask
         {
             return new DownloadTask(TaskId, Aid, Url, TaskCreateTime)
             {
-                taskStartTime = taskStartTime,
                 Part = Part,
                 PartProgress = PartProgress,
                 Title = Title,

@@ -1,7 +1,9 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using BBDownT.Core.Util;
 using static BBDownT.Core.UiText;
 
 namespace BBDownT;
@@ -50,26 +52,17 @@ internal static class MediaOutput
     }
 
     internal static bool IsLockConflict(Exception error)
-    {
-        for (var cause = error; cause is not null; cause = cause.InnerException)
-        {
-            if (cause.GetType() != typeof(IOException)) continue;
-            var code = cause.HResult;
-            if (OperatingSystem.IsWindows() ? code is unchecked((int)0x80070020) or unchecked((int)0x80070021)
-                : code == (OperatingSystem.IsLinux() ? 11 : 35))
-                return true;
-        }
-        return false;
-    }
+        => ErrorText.Causes(error).Any(cause => cause.GetType() == typeof(IOException)
+            && (OperatingSystem.IsWindows() ? cause.HResult is unchecked((int)0x80070020) or unchecked((int)0x80070021)
+                : cause.HResult == (OperatingSystem.IsLinux() ? 11 : 35)));
 
-    internal static void DeleteInput(string input, string destination, Action<string>? delete = null)
+    internal static void DeleteInput(string input, string destination)
     {
         if (string.IsNullOrEmpty(input)) return;
         if (!string.Equals(Path.GetFullPath(input), Path.GetFullPath(destination), OutputPathPolicy.PathComparison))
         {
-            var remove = delete ?? File.Delete;
-            remove(input);
-            remove(input + ".resume");
+            File.Delete(input);
+            File.Delete(input + ".resume");
         }
     }
 }

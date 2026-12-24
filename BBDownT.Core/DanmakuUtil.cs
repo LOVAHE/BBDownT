@@ -13,52 +13,49 @@ public static class DanmakuUtil
     private const double MOVE_SPEND_TIME = 8.00;    //单条条滚动弹幕存在时间（控制速度）
     private const double TOP_SPEND_TIME = 4.00;     //单条顶部或底部弹幕存在时间
     private const int PROTECT_LENGTH = 50;          //滚动弹幕屏占百分比
-    public static readonly DanmakuComparer comparer = new();
 
     public static DanmakuItem[]? ParseXml(string xmlPath)
     {
         // 解析xml文件
-        XmlDocument xmlFile = new();
         XmlReaderSettings settings = new()
         {
             IgnoreComments = true,//忽略文档里面的注释
             CheckCharacters = false
         };
-        var danmakus = new List<DanmakuItem>();
+        var entries = new List<(string[] Attributes, string Content)>();
         var xml = RemoveInvalidXmlChars(File.ReadAllText(xmlPath));
-        using (var reader = XmlReader.Create(new StringReader(xml), settings))
+        using var reader = XmlReader.Create(new StringReader(xml), settings);
+        try
         {
-            try
+            var inRoot = false;
+            while (reader.Read())
             {
-                xmlFile.Load(reader);
-            }
-            catch (XmlException ex)
-            {
-                LogDebug("解析弹幕xml时出现异常: {0}", ex.ToString());
-                return null;
+                if (reader.NodeType != XmlNodeType.Element || reader.NamespaceURI.Length > 0) continue;
+                if (reader.Depth == 0) inRoot = reader.LocalName == "i";
+                else if (inRoot && reader.Depth == 1 && reader.LocalName == "d"
+                    && reader.GetAttribute("p")?.Split(',') is { Length: >= 8 } attributes)
+                    entries.Add((attributes, ReadInnerText(reader)));
             }
         }
+        catch (XmlException ex)
+        {
+            LogDebug("解析弹幕xml时出现异常: {0}", ex.ToString());
+            return null;
+        }
+        return entries.Select(entry => new DanmakuItem(entry.Attributes, entry.Content)).ToArray();
+    }
 
-        XmlNode? rootNode = xmlFile.SelectSingleNode("i");
-        if (rootNode != null)
+    private static string ReadInnerText(XmlReader reader)
+    {
+        var text = "";
+        if (reader.IsEmptyElement) return text;
+        var depth = reader.Depth;
+        while (reader.Read() && reader.Depth > depth)
         {
-            XmlElement rootElement = (XmlElement)rootNode;
-            XmlNodeList? dNodeList = rootElement.SelectNodes("d");
-            if (dNodeList != null)
-            {
-                foreach (XmlNode node in dNodeList)
-                {
-                    XmlElement dElement = (XmlElement)node;
-                    string[] vs = dElement.GetAttribute("p").Split(',');
-                    if (vs.Length >= 8)
-                    {
-                        DanmakuItem danmaku = new(vs, dElement.InnerText);
-                        danmakus.Add(danmaku);
-                    }
-                }
-            }
+            if (reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.SignificantWhitespace)
+                text += reader.Value;
         }
-        return danmakus.ToArray();
+        return text;
     }
 
     internal static string RemoveInvalidXmlChars(string text)
@@ -127,7 +124,6 @@ public static class DanmakuUtil
     /// </summary>
     /// <param name="danmakus">弹幕</param>
     /// <param name="outputPath">保存路径</param>
-    /// <returns></returns>
     public static async Task SaveAsAssAsync(DanmakuItem[] danmakus, string outputPath)
     {
         var sb = new StringBuilder();
@@ -149,7 +145,7 @@ public static class DanmakuUtil
         sb.AppendLine("Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text");
             
         PositionController controller = new();   // 弹幕位置控制器
-        Array.Sort(danmakus, comparer);
+        Array.Sort(danmakus, (x, y) => x.Second.CompareTo(y.Second));
         foreach (DanmakuItem danmaku in danmakus)
         {
             if (danmaku.IsAdvanced) continue;
@@ -271,16 +267,6 @@ public static class DanmakuUtil
         public bool IsAdvanced { get; set; }
         public string Color { get; set; } = "";
         // 颜色
-    }
-
-    public class DanmakuComparer : IComparer<DanmakuItem>
-    {
-        public int Compare(DanmakuItem? x, DanmakuItem? y)
-        {
-            if (x == null) return -1;
-            if (y == null) return 1;
-            return x.Second.CompareTo(y.Second);
-        }
     }
 
     private const int POS_MOVE = 1;     //滚动弹幕

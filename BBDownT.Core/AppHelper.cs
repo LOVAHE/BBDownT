@@ -46,9 +46,6 @@ static class AppHelper
     /// <summary>
     /// 发起请求并返回响应报文(protobuf -> json)
     /// </summary>
-    /// <param name="epId"></param>
-    /// <param name="cid"></param>
-    /// <returns></returns>
     public static async Task<string> DoReqAsync(string aid, string cid, string epId, bool bangumi, string encoding)
     {
 
@@ -71,116 +68,56 @@ static class AppHelper
         var resp = new MessageParser<PlayViewReply>(() => new PlayViewReply()).ParseFrom(ReadMessage(data));
         if (resp.VideoInfo is null) throw new InvalidDataException(T("APP接口没有返回播放信息", "The app API returned no playback info"));
 
-        if (Config.DEBUG_LOG) LogDebug("PlayViewReplyPlain: {0}", JsonSerializer.Serialize(resp, JsonContext.Default.PlayViewReply));
+        if (Config.DEBUG_LOG) LogDebug("PlayViewReplyPlain: {0}", resp);
         return ConvertToDashJson(resp);
     }
 
     /// <summary>
     /// 将protobuf转换成网页那种json 这样就不用修改之前的解析逻辑了
     /// </summary>
-    /// <param name="resp"></param>
-    /// <returns></returns>
     internal static string ConvertToDashJson(PlayViewReply resp)
     {
-        var videos = new List<object>();
-        var audios = new List<object>();
-        var clips = new List<object>();
+        static DashAudioInfo ToAudio(DashItem item, string codecs = "M4A") =>
+            new(item.Id, item.BaseUrl, item.BackupUrl.ToList(), item.Bandwidth, codecs);
 
-        if (resp.VideoInfo.StreamList != null)
+        var videos = new List<DashVideoInfo>();
+        var seconds = resp.VideoInfo.Timelength / 1000;
+        foreach (var item in resp.VideoInfo.StreamList)
         {
-            foreach (var item in resp.VideoInfo.StreamList)
+            if (item.DashVideo != null && item.StreamInfo != null)
             {
-                if (item.DashVideo != null && item.StreamInfo != null)
-                {
-                    var seconds = resp.VideoInfo.Timelength / 1000;
-                    videos.Add(new AudioInfoWitCodecId(
-                        item.StreamInfo.Quality,
-                        item.DashVideo.BaseUrl,
-                        item.DashVideo.BackupUrl.ToList(),
-                        item.DashVideo.Bandwidth > 0 ? item.DashVideo.Bandwidth
-                            : seconds > 0 ? (uint)(item.DashVideo.Size * 8 / seconds) : 0,
-                        item.DashVideo.Codecid
-                    ));
-                }
+                videos.Add(new DashVideoInfo(
+                    item.StreamInfo.Quality,
+                    item.DashVideo.BaseUrl,
+                    item.DashVideo.BackupUrl.ToList(),
+                    item.DashVideo.Bandwidth > 0 ? item.DashVideo.Bandwidth
+                        : seconds > 0 ? (uint)(item.DashVideo.Size * 8 / seconds) : 0,
+                    item.DashVideo.Codecid
+                ));
             }
         }
 
-        if (resp.VideoInfo.DashAudio != null)
+        var audios = resp.VideoInfo.DashAudio.Select(item => ToAudio(item)).ToList();
+        if (resp.VideoInfo.Flac?.Audio is { } flac) audios.Add(ToAudio(flac, "FLAC"));
+        if (resp.VideoInfo.Dolby?.Audio is { } dolby) audios.Add(ToAudio(dolby, "E-AC-3"));
+
+        var clips = new List<DashClip>();
+        if (resp.Business != null)
         {
-            audios.AddRange(resp.VideoInfo.DashAudio.Select(item => new AudioInfoWithCodecName(
-                item.Id,
-                item.BaseUrl,
-                item.BackupUrl.ToList(),
-                item.Bandwidth,
-                "M4A"
+            clips.AddRange(resp.Business.ClipInfo.Select(clip => new DashClip(clip.Start, clip.End, clip.ToastText)));
+        }
+
+        var backgroundAudios = new List<DashAudioInfo>();
+        var roles = new List<AudioMaterial>();
+        if (resp.PlayExtInfo?.PlayDubbingInfo is { BackgroundAudio: not null } dubInfo)
+        {
+            backgroundAudios.AddRange(dubInfo.BackgroundAudio.Audio.Select(item => ToAudio(item)));
+            roles.AddRange(dubInfo.RoleAudioList.SelectMany(item => item.AudioMaterialList).Select(role => new AudioMaterial(
+                role.AudioId,
+                string.IsNullOrEmpty(role.Title) ? role.AudioId : role.Title,
+                string.IsNullOrEmpty(role.PersonName) ? role.Edition : role.PersonName,
+                role.Audio.Select(item => ToAudio(item)).ToList()
             )));
-        }
-
-        if (resp.VideoInfo.Flac != null && resp.VideoInfo.Flac.Audio != null)
-        {
-            audios.Add(new AudioInfoWithCodecName(
-                resp.VideoInfo.Flac.Audio.Id,
-                resp.VideoInfo.Flac.Audio.BaseUrl,
-                resp.VideoInfo.Flac.Audio.BackupUrl.ToList(),
-                resp.VideoInfo.Flac.Audio.Bandwidth,
-                "FLAC"
-            ));
-        }
-
-        if (resp.VideoInfo.Dolby != null && resp.VideoInfo.Dolby.Audio != null)
-        {
-            audios.Add(new AudioInfoWithCodecName(
-                resp.VideoInfo.Dolby.Audio.Id,
-                resp.VideoInfo.Dolby.Audio.BaseUrl,
-                resp.VideoInfo.Dolby.Audio.BackupUrl.ToList(),
-                resp.VideoInfo.Dolby.Audio.Bandwidth,
-                "E-AC-3"
-            ));
-        }
-
-        if (resp.Business != null && resp.Business.ClipInfo != null)
-        {
-            clips.AddRange(resp.Business.ClipInfo.Select(clip => new DashClip(
-                clip.Start,
-                clip.End,
-                clip.ToastText
-            )));
-        }
-
-        var backgroundAudios = new List<object>();
-        var roles = new List<object>();
-        if (resp.PlayExtInfo != null && resp.PlayExtInfo.PlayDubbingInfo != null && resp.PlayExtInfo.PlayDubbingInfo.BackgroundAudio != null)
-        {
-            var dubInfo = resp.PlayExtInfo.PlayDubbingInfo;
-
-            backgroundAudios.AddRange(dubInfo.BackgroundAudio.Audio.Select(item => new AudioInfoWithCodecName(
-                item.Id,
-                item.BaseUrl,
-                item.BackupUrl.ToList(),
-                item.Bandwidth,
-                "M4A"
-            )));
-
-            foreach (var item in dubInfo.RoleAudioList)
-            {
-                foreach (var role in item.AudioMaterialList)
-                {
-                    List<object> roleAudios = role.Audio.Select(item => new AudioInfoWithCodecName(
-                        item.Id,
-                        item.BaseUrl,
-                        item.BackupUrl.ToList(),
-                        item.Bandwidth,
-                        "M4A"
-                    )).Cast<object>().ToList();
-
-                    roles.Add(new AudioMaterial(
-                        role.AudioId,
-                        string.IsNullOrEmpty(role.Title) ? role.AudioId : role.Title,
-                        string.IsNullOrEmpty(role.PersonName) ? role.Edition : role.PersonName,
-                        roleAudios
-                    ));
-                }
-            }
         }
 
         var json = new DashJson(
@@ -221,7 +158,7 @@ static class AppHelper
             Download = 0, //0:播放 1:flv下载 2:dash下载
             ForceHost = 2 //0:允许使用ip 1:使用http 2:使用https
         };
-        if (Config.DEBUG_LOG) LogDebug("PayLoadPlain: {0}", JsonSerializer.Serialize(obj, JsonContext.Default.PlayViewReq));
+        if (Config.DEBUG_LOG) LogDebug("PayLoadPlain: {0}", obj);
         return PackMessage(obj.ToByteArray());
     }
 
@@ -235,13 +172,48 @@ static class AppHelper
             ["Host"] = BilibiliAppProtocol.GrpcAuthority,
             ["user-agent"] = $"Dalvik/{dalvikVer} (Linux; U; Android {osVer}; {brand} {model}) {appVer} os/android model/{brand} mobi_app/android build/{build} channel/{channel} innerVer/{build} osVer/{osVer} network/2 grpc-java-cronet/{cronet}",
             ["te"] = "trailers",
-            ["x-bili-fawkes-req-bin"] = GenerateFawkesReqBin(),
-            ["x-bili-metadata-bin"] = GenerateMetadataBin(),
+            ["x-bili-fawkes-req-bin"] = ToBase64(new FawkesReq
+            {
+                Appkey = appKey,
+                Env = env,
+                SessionId = sessionId
+            }),
+            ["x-bili-metadata-bin"] = ToBase64(new Metadata
+            {
+                AccessKey = Config.TOKEN,
+                MobiApp = mobiApp,
+                Build = build,
+                Channel = channel,
+                Buvid = buvid,
+                Platform = platform
+            }),
             ["authorization"] = $"identify_v1 {Config.TOKEN}",
-            ["x-bili-device-bin"] = GenerateDeviceBin(),
-            ["x-bili-network-bin"] = GenerateNetworkBin(),
+            ["x-bili-device-bin"] = ToBase64(new Device
+            {
+                AppId = appId,
+                Build = build,
+                Buvid = buvid,
+                MobiApp = mobiApp,
+                Platform = platform,
+                Channel = channel,
+                Brand = brand,
+                Model = model,
+                Osver = osVer
+            }),
+            ["x-bili-network-bin"] = ToBase64(new Network
+            {
+                Type = networkType,
+                Oid = networkOid
+            }),
             ["x-bili-restriction-bin"] = "",
-            ["x-bili-locale-bin"] = GenerateLocaleBin(),
+            ["x-bili-locale-bin"] = ToBase64(new Locale
+            {
+                CLocale = new Locale.Types.LocaleIds
+                {
+                    Language = language,
+                    Region = region
+                }
+            }),
             ["x-bili-exps-bin"] = "",
             ["grpc-encoding"] = "gzip",
             ["grpc-accept-encoding"] = "identity,gzip",
@@ -249,77 +221,13 @@ static class AppHelper
         };
     }
 
-    private static string GenerateLocaleBin()
-    {
-        var obj = new Locale
-        {
-            CLocale = new Locale.Types.LocaleIds
-            {
-                Language = language,
-                Region = region
-            }
-        };
-        return Convert.ToBase64String(obj.ToByteArray());
-    }
-
-    private static string GenerateNetworkBin()
-    {
-        var obj = new Network
-        {
-            Type = networkType,
-            Oid = networkOid
-        };
-        return Convert.ToBase64String(obj.ToByteArray());
-    }
-
-    private static string GenerateDeviceBin()
-    {
-        var obj = new Device
-        {
-            AppId = appId,
-            Build = build,
-            Buvid = buvid,
-            MobiApp = mobiApp,
-            Platform = platform,
-            Channel = channel,
-            Brand = brand,
-            Model = model,
-            Osver = osVer
-        };
-        return Convert.ToBase64String(obj.ToByteArray());
-    }
-
-    private static string GenerateMetadataBin()
-    {
-        var obj = new Metadata
-        {
-            AccessKey = Config.TOKEN,
-            MobiApp = mobiApp,
-            Build = build,
-            Channel = channel,
-            Buvid = buvid,
-            Platform = platform
-        };
-        return Convert.ToBase64String(obj.ToByteArray());
-    }
-
-    private static string GenerateFawkesReqBin()
-    {
-        var obj = new FawkesReq
-        {
-            Appkey = appKey,
-            Env = env,
-            SessionId = sessionId
-        };
-        return Convert.ToBase64String(obj.ToByteArray());
-    }
+    private static string ToBase64(IMessage message) => Convert.ToBase64String(message.ToByteArray());
 
     #endregion
 
     /// <summary>
     /// 读取gRPC响应流 通过前5字节信息 解析/解压后面的报文体
     /// </summary>
-    /// <param name="data"></param>
     /// <returns>字节流</returns>
     public static byte[] ReadMessage(byte[] data)
     {
@@ -328,9 +236,7 @@ static class AppHelper
             throw new InvalidDataException(T("gRPC响应报文长度不足", "The gRPC response is too short"));
         }
 
-        byte first;
-        int size;
-        (first, size) = ReadInfo(data);
+        var size = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(1, 4));
         if (size < 0 || size > Config.MAX_GRPC_MESSAGE_BYTES)
         {
             throw new InvalidDataException(T($"gRPC响应报文超过限制: {size} bytes", $"The gRPC response exceeds the limit: {size} bytes"));
@@ -342,27 +248,12 @@ static class AppHelper
         }
 
         var payload = data[5..(5 + size)];
-        return first == 1 ? GzipDecompress(payload, Config.MAX_GRPC_MESSAGE_BYTES) : payload;
-    }
-
-    /// <summary>
-    /// 读取报文长度
-    /// </summary>
-    /// <param name="data"></param>
-    /// <returns></returns>
-    private static (byte first, int size) ReadInfo(byte[] data)
-    {
-        var value1 = data[0];
-        var value2 = data[1..5];
-
-        return (value1, BinaryPrimitives.ReadInt32BigEndian(value2));
+        return data[0] == 1 ? GzipDecompress(payload, Config.MAX_GRPC_MESSAGE_BYTES) : payload;
     }
 
     /// <summary>
     /// 给请求载荷添加头部信息
     /// </summary>
-    /// <param name="input"></param>
-    /// <returns></returns>
     public static byte[] PackMessage(byte[] input)
     {
         using var stream = new MemoryStream();
@@ -381,8 +272,6 @@ static class AppHelper
     /// <summary>
     /// gzip压缩
     /// </summary>
-    /// <param name="data"></param>
-    /// <returns></returns>
     private static byte[] GzipCompress(byte[] data)
     {
         using var output = new MemoryStream();
@@ -396,8 +285,6 @@ static class AppHelper
     /// <summary>
     /// gzip解压
     /// </summary>
-    /// <param name="data"></param>
-    /// <returns></returns>
     private static byte[] GzipDecompress(byte[] data, int maxBytes)
     {
         using var output = new MemoryStream();
@@ -420,166 +307,24 @@ static class AppHelper
 }
 
 
-[JsonSerializable(typeof(AudioMaterial))]
-[JsonSerializable(typeof(DubbingInfo))]
-[JsonSerializable(typeof(DashClip))]
-[JsonSerializable(typeof(AudioInfoWithCodecName))]
-[JsonSerializable(typeof(AudioInfoWitCodecId))]
+[JsonSourceGenerationOptions(
+    GenerationMode = JsonSourceGenerationMode.Metadata,
+    PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower)]
 [JsonSerializable(typeof(DashJson))]
-[JsonSerializable(typeof(PlayViewReq))]
-[JsonSerializable(typeof(PlayViewReply))]
 internal partial class JsonContext : JsonSerializerContext { }
 
-internal class AudioMaterial
-{
-    [JsonPropertyName("audio_id")]
-    public string AudioId { get; }
-    [JsonPropertyName("title")]
-    public string Title { get; }
-    [JsonPropertyName("person_name")]
-    public string PersonName { get; }
-    [JsonPropertyName("audio")]
-    public List<object> Audio { get; }
+internal record AudioMaterial(string AudioId, string Title, string PersonName, List<DashAudioInfo> Audio);
 
-    public AudioMaterial(string audio_id, string title, string person_name, List<object> audio)
-    {
-        AudioId = audio_id;
-        Title = title;
-        PersonName = person_name;
-        Audio = audio;
-    }
-}
+internal record DubbingInfo(List<DashAudioInfo> BackgroundAudio, List<AudioMaterial> RoleAudioList);
 
-internal class DubbingInfo
-{
-    [JsonPropertyName("background_audio")]
-    public List<object> BackgroundAudio { get; }
-    [JsonPropertyName("role_audio_list")]
-    public List<object> RoleAudioList { get; }
+internal record DashClip(int Start, int End, [property: JsonPropertyName("toastText")] string ToastText);
 
-    public DubbingInfo(List<object> background_audio, List<object> role_audio_list)
-    {
-        BackgroundAudio = background_audio;
-        RoleAudioList = role_audio_list;
-    }
-}
+internal record DashAudioInfo(uint Id, string BaseUrl, List<string> BackupUrl, uint Bandwidth, string Codecs);
 
-internal class DashClip
-{
-    [JsonPropertyName("start")]
-    public int Start { get; }
-    [JsonPropertyName("end")]
-    public int End { get; }
-    [JsonPropertyName("toastText")]
-    public string ToastText { get; }
+internal record DashVideoInfo(uint Id, string BaseUrl, List<string> BackupUrl, uint Bandwidth, uint Codecid);
 
-    public DashClip(int start, int end, string toastText)
-    {
-        Start = start;
-        End = end;
-        ToastText = toastText;
-    }
-}
+internal record DashInfo(List<DashVideoInfo> Video, List<DashAudioInfo> Audio);
 
-internal class AudioInfoWithCodecName
-{
-    [JsonPropertyName("id")]
-    public uint Id { get; }
-    [JsonPropertyName("base_url")]
-    public string BaseUrl { get; }
-    [JsonPropertyName("backup_url")]
-    public List<string> BackupUrl { get; }
-    [JsonPropertyName("bandwidth")]
-    public uint Bandwidth { get; }
-    [JsonPropertyName("codecs")]
-    public string Codecs { get; }
+internal record DashData(ulong Timelength, DashInfo Dash, List<DashClip> ClipInfoList, bool IsPreview);
 
-    public AudioInfoWithCodecName(uint id, string base_url, List<string> backup_url, uint bandwidth, string codecs)
-    {
-        Id = id;
-        BaseUrl = base_url;
-        BackupUrl = backup_url;
-        Bandwidth = bandwidth;
-        Codecs = codecs;
-    }
-}
-
-internal class AudioInfoWitCodecId
-{
-    [JsonPropertyName("id")]
-    public uint Id { get; }
-    [JsonPropertyName("base_url")]
-    public string BaseUrl { get; }
-    [JsonPropertyName("backup_url")]
-    public List<string> BackupUrl { get; }
-    [JsonPropertyName("bandwidth")]
-    public uint Bandwidth { get; }
-    [JsonPropertyName("codecid")]
-    public uint Codecid { get; }
-
-    public AudioInfoWitCodecId(uint id, string base_url, List<string> backup_url, uint bandwidth, uint codecid)
-    {
-        Id = id;
-        BaseUrl = base_url;
-        BackupUrl = backup_url;
-        Bandwidth = bandwidth;
-        Codecid = codecid;
-    }
-}
-
-internal class DashInfo
-{
-    [JsonPropertyName("video")]
-    public List<object> Video { get; }
-    [JsonPropertyName("audio")]
-    public List<object> Audio { get; }
-
-    public DashInfo(List<object> video, List<object> audio)
-    {
-        Video = video;
-        Audio = audio;
-    }
-}
-
-internal class DashData
-{
-    [JsonPropertyName("timelength")]
-    public ulong TimeLength { get; }
-    [JsonPropertyName("dash")]
-    public DashInfo Dash { get; }
-    [JsonPropertyName("clip_info_list")]
-    public List<object> ClipList { get; }
-    [JsonPropertyName("is_preview")]
-    public bool IsPreview { get; }
-
-    public DashData(ulong timelength, DashInfo dash, List<object> clipList, bool isPreview)
-    {
-        TimeLength = timelength;
-        Dash = dash;
-        ClipList = clipList;
-        IsPreview = isPreview;
-    }
-}
-
-internal class DashJson
-{
-    [JsonPropertyName("code")]
-    public int Code { get; }
-    [JsonPropertyName("message")]
-    public string Message { get; }
-    [JsonPropertyName("ttl")]
-    public int Ttl { get; }
-    [JsonPropertyName("data")]
-    public DashData Data { get; }
-    [JsonPropertyName("dubbing_info")]
-    public DubbingInfo DubbingInfo { get; }
-
-    public DashJson(int code, string message, int ttl, DashData data, DubbingInfo dubbingInfo)
-    {
-        Code = code;
-        Message = message;
-        Ttl = ttl;
-        Data = data;
-        DubbingInfo = dubbingInfo;
-    }
-}
+internal record DashJson(int Code, string Message, int Ttl, DashData Data, DubbingInfo DubbingInfo);

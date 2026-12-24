@@ -35,9 +35,8 @@ public class IntlAppTransportTests
     public void PlayUrl_AnonymousAndCodecQualityOverridesRemainExplicit(string quality, string codec)
     {
         using var config = new ConfigScope();
-        Config.TOKEN = "synthetic-global-token";
         var query = new Uri(IntlBangumiAppApi.BuildPlayUrl("2309571", "26223058", quality, codec,
-            timestamp: 1700000000, accessToken: "")).Query;
+            timestamp: 1700000000)).Query;
 
         Assert.DoesNotContain("access_key", query);
         Assert.Contains("ep_id=26223058&", query);
@@ -46,15 +45,13 @@ public class IntlAppTransportTests
     }
 
     [Theory]
-    [InlineData("000", "26222855", "0", "0")]
-    [InlineData("season2309571", "26222855", "0", "0")]
-    [InlineData("2309571", "26222855&sid=0", "0", "0")]
-    [InlineData("2309571", "26222855", "999", "0")]
-    [InlineData("2309571", "26222855", "0", "2")]
-    public void PlayUrl_InvalidInputsAreRejectedBeforeFetching(string season, string episode, string quality, string codec)
+    [InlineData("000", "26222855")]
+    [InlineData("season2309571", "26222855")]
+    [InlineData("2309571", "26222855&sid=0")]
+    public void PlayUrl_InvalidIdsAreRejectedBeforeFetching(string season, string episode)
     {
         using var config = new ConfigScope();
-        Assert.Throws<ArgumentException>(() => IntlBangumiAppApi.BuildPlayUrl(season, episode, quality, codec));
+        Assert.Throws<ArgumentException>(() => IntlBangumiAppApi.BuildPlayUrl(season, episode, "0"));
     }
 
     [Theory]

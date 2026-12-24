@@ -163,7 +163,8 @@ public class IntlMediaRequestTests
                 return SizeResponse();
             }));
 
-            Assert.Equal(123L, await BBDownTDownloadUtil.GetFileSizeAsync(SignedUrl, client));
+            var metadata = await BBDownTDownloadUtil.GetResourceMetadataAsync(SignedUrl, client);
+            Assert.Equal(123L, metadata.TotalLength);
         }
         finally { Config.COOKIE_IS_INTL = originalInternational; }
     }

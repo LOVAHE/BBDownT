@@ -76,8 +76,6 @@ internal sealed class ConfigFileEditor
         }
     }
 
-    internal string Text() => string.Join("\n", lines);
-
     private List<(int Line, int ValueLine, string Value)> Find(IReadOnlyCollection<string> aliases, bool flag)
     {
         var found = new List<(int, int, string)>();

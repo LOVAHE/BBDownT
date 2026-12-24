@@ -1,6 +1,5 @@
 using System.Runtime.Versioning;
 using System.Text;
-using System.Collections.Generic;
 using static BBDownT.Core.Entity.Entity;
 
 namespace BBDownT.Tests;
@@ -150,50 +149,42 @@ public class OutputOwnershipTests
     [Fact]
     public void MultipleConflictingAlternatives_AreSkippedWithoutRepeatingSuffixes()
     {
+        using var files = new MediaTestDirectory();
+        var ownership = new OutputOwnership(files.FilePath("outputs"));
         var first = CreatePage("170001", "1");
         var second = CreatePage("170002", "2");
-        var original = Path.GetFullPath("ownership-title.mp4");
-        var owners = new Dictionary<string, string>
-        {
-            [original] = Owner(first),
-            [Path.GetFullPath($"ownership-title [{second.bvid}].mp4")] = Owner(first),
-            [Path.GetFullPath($"ownership-title [{second.bvid}] (2).mp4")] = Owner(first)
-        };
+        foreach (var name in new[] { "title.mp4", $"title [{second.bvid}].mp4", $"title [{second.bvid}] (2).mp4" })
+            ownership.Record(files.Write(name, "another video"), first);
 
-        Assert.Equal(Path.GetFullPath($"ownership-title [{second.bvid}] (3).mp4"),
-            InMemoryOwnership(owners).Resolve(original, second, multiPage: false));
+        Assert.Equal(files.FilePath($"title [{second.bvid}] (3).mp4"),
+            ownership.Resolve(files.FilePath("title.mp4"), second, multiPage: false));
     }
 
     [Fact]
     public void AlternativeAlreadyOwnedBySamePage_CanBeReused()
     {
-        var first = CreatePage("170001", "1");
+        using var files = new MediaTestDirectory();
+        var ownership = new OutputOwnership(files.FilePath("outputs"));
         var second = CreatePage("170002", "2");
-        var original = Path.GetFullPath("ownership-title.mp4");
-        var alternative = Path.GetFullPath($"ownership-title [{second.bvid}].mp4");
-        var owners = new Dictionary<string, string>
-        {
-            [original] = Owner(first),
-            [alternative] = Owner(second)
-        };
+        var original = files.Write("title.mp4", "first video");
+        var alternative = files.Write($"title [{second.bvid}].mp4", "second video");
+        ownership.Record(original, CreatePage("170001", "1"));
+        ownership.Record(alternative, second);
 
-        Assert.Equal(alternative, InMemoryOwnership(owners).Resolve(original, second, multiPage: false));
+        Assert.Equal(alternative, ownership.Resolve(original, second, multiPage: false));
     }
 
     [Fact]
     public void DeletedAlternative_IgnoresItsStaleOwnershipRecord()
     {
+        using var files = new MediaTestDirectory();
+        var ownership = new OutputOwnership(files.FilePath("outputs"));
         var first = CreatePage("170001", "1");
         var second = CreatePage("170002", "2");
-        var original = Path.GetFullPath("ownership-title.mp4");
-        var alternative = Path.GetFullPath($"ownership-title [{second.bvid}].mp4");
-        var owners = new Dictionary<string, string>
-        {
-            [original] = Owner(first),
-            [alternative] = Owner(first)
-        };
-
-        var ownership = InMemoryOwnership(owners, path => path == original);
+        var original = files.Write("title.mp4", "first video");
+        var alternative = files.FilePath($"title [{second.bvid}].mp4");
+        ownership.Record(original, first);
+        ownership.Record(alternative, first);
 
         Assert.Equal(alternative, ownership.Resolve(original, second, multiPage: false));
     }
@@ -201,25 +192,17 @@ public class OutputOwnershipTests
     [Fact]
     public void ConflictingLanguageNames_KeepLanguageSuffixAndRespectByteLimit()
     {
+        using var files = new MediaTestDirectory();
+        var ownership = new OutputOwnership(files.FilePath("outputs"));
         var first = CreatePage("170001", "1");
         var second = CreatePage("170002", "2");
-        var original = Path.GetFullPath(new string('测', 72) + ".audio-ja.mp4");
-        var firstAlternative = Path.GetFullPath(new string('测', 64) + $" [{second.bvid}].audio-ja.mp4");
-        var owners = new Dictionary<string, string>
-        {
-            [original] = Owner(first),
-            [firstAlternative] = Owner(first)
-        };
+        var original = files.Write(new string('测', 72) + ".audio-ja.mp4", "first video");
+        ownership.Record(original, first);
+        ownership.Record(files.Write(new string('测', 64) + $" [{second.bvid}].audio-ja.mp4", "first video"), first);
 
-        var resolved = InMemoryOwnership(owners).Resolve(original, second, multiPage: false);
+        var resolved = ownership.Resolve(original, second, multiPage: false);
 
         Assert.EndsWith($" [{second.bvid}] (2).audio-ja.mp4", resolved);
         Assert.True(Encoding.UTF8.GetByteCount(Path.GetFileName(resolved)) <= OutputNameLimit.MaxFileNameBytes);
     }
-
-    private static OutputOwnership InMemoryOwnership(Dictionary<string, string> owners,
-        Func<string, bool>? isUsable = null) =>
-        new("unused-index", isUsable ?? (_ => true), path => owners.GetValueOrDefault(Path.GetFullPath(path)));
-
-    private static string Owner(Page page) => $"{page.DownloadId}:{page.cid}";
 }

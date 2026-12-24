@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -11,6 +10,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using BBDownT.Core;
 using BBDownT.Server;
@@ -26,9 +26,7 @@ public class BBDownTApiServer
     private static readonly TimeSpan ExitTimeout = TimeSpan.FromSeconds(10);
     private WebApplication? app;
     private readonly DownloadTaskStore taskStore;
-    private readonly ConcurrentQueue<QueuedDownloadTask> pendingTasks = new();
-    private readonly SemaphoreSlim pendingTaskSignal = new(0);
-    private int workerStarted;
+    private readonly Channel<QueuedDownloadTask> pendingTasks = Channel.CreateUnbounded<QueuedDownloadTask>();
     private readonly BBDownTServerOptions serverOptions;
     private readonly ServeRequestOptions taskDefaults;
     private readonly ITaskRunner taskRunner;
@@ -106,13 +104,12 @@ public class BBDownTApiServer
             }
             return Results.Json(task, AppJsonSerializerContext.Default.DownloadTask);
         });
-        app.MapPost("/add-task", (MyOptionBindingResult<ServeRequestOptions> bindingResult) =>
+        app.MapPost("/add-task", (ServeRequestBinding binding) =>
         {
-            if (!bindingResult.IsValid)
+            if (binding.Request is not { } req)
             {
                 return Results.BadRequest("输入有误");
             }
-            var req = bindingResult.Result!;
             var validationMessage = ValidateAndNormalizeServerRequest(req);
             if (validationMessage is not null)
             {
@@ -147,11 +144,10 @@ public class BBDownTApiServer
             Console.WriteLine(T("如果您需要https，请额外配置反向代理", "For https, put a reverse proxy in front of it"));
             Console.ResetColor();
             Console.WriteLine();
-            Thread.Sleep(1);
             Environment.Exit(1);
         }
         ConfigureApiTokens(configuredApiTokens);
-        EnsureQueueWorkerStarted();
+        _ = Task.Run(ProcessPendingTasksAsync);
         app.Lifetime.ApplicationStopping.Register(() => _ = taskQueue.StopAsync());
         AppDomain.CurrentDomain.ProcessExit += (_, _) => taskQueue.StopAsync().Wait(ExitTimeout);
         app.Run(url);
@@ -164,31 +160,13 @@ public class BBDownTApiServer
             return false;
         }
 
-        pendingTasks.Enqueue(new QueuedDownloadTask(request, task));
-        pendingTaskSignal.Release();
-        return true;
-    }
-
-    private void EnsureQueueWorkerStarted()
-    {
-        if (Interlocked.Exchange(ref workerStarted, 1) == 1)
-        {
-            return;
-        }
-
-        _ = Task.Run(ProcessPendingTasksAsync);
+        return pendingTasks.Writer.TryWrite(new QueuedDownloadTask(request, task));
     }
 
     private async Task ProcessPendingTasksAsync()
     {
-        while (true)
+        await foreach (var queuedTask in pendingTasks.Reader.ReadAllAsync())
         {
-            await pendingTaskSignal.WaitAsync();
-            if (!pendingTasks.TryDequeue(out var queuedTask))
-            {
-                continue;
-            }
-
             taskStore.Start(queuedTask.Task);
             try
             {
@@ -227,7 +205,7 @@ public class BBDownTApiServer
             }
 
             using var content = new StringContent(createBody(), Encoding.UTF8, "application/json");
-            using var callbackHttpClient = CreatePinnedCallbackHttpClient(addresses[0]);
+            using var callbackHttpClient = new HttpClient(CreatePinnedCallbackHandler(addresses[0])) { Timeout = TimeSpan.FromSeconds(10) };
             using var response = await callbackHttpClient.PostAsync(callbackUri, content);
             response.EnsureSuccessStatusCode();
         }
@@ -332,14 +310,6 @@ public class BBDownTApiServer
         => Results.Json(new TaskSubmissionResult(taskId), AppJsonSerializerContext.Default.TaskSubmissionResult,
             statusCode: StatusCodes.Status202Accepted);
 
-    internal static HttpClient CreatePinnedCallbackHttpClient(IPAddress address)
-    {
-        return new HttpClient(CreatePinnedCallbackHandler(address), disposeHandler: true)
-        {
-            Timeout = TimeSpan.FromSeconds(10)
-        };
-    }
-
     internal static SocketsHttpHandler CreatePinnedCallbackHandler(IPAddress address)
     {
         return new SocketsHttpHandler
@@ -432,19 +402,16 @@ public class BBDownTApiServer
 
         if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
         {
-            var ipv6Bytes = address.GetAddressBytes();
-            return (ipv6Bytes[0] & 0xFE) == 0xFC
+            return address.IsIPv6UniqueLocal
                 || address.IsIPv6LinkLocal
                 || address.IsIPv6SiteLocal
                 || address.IsIPv6Multicast
-                || address.Equals(IPAddress.IPv6Any)
-                || address.Equals(IPAddress.IPv6None);
+                || address.Equals(IPAddress.IPv6Any);
         }
 
         var bytes = address.GetAddressBytes();
         return bytes[0] == 0
             || bytes[0] == 10
-            || bytes[0] == 127
             || (bytes[0] == 100 && bytes[1] is >= 64 and <= 127)
             || (bytes[0] == 169 && bytes[1] == 254)
             || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)

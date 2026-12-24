@@ -46,6 +46,9 @@ public class PageSelectionParserTests
     [InlineData("ALL,1")]
     [InlineData("+1")]
     [InlineData("1-+2")]
+    [InlineData("１")]
+    [InlineData("1\0")]
+    [InlineData("99999999999")]
     public void InvalidExplicitSelection_ThrowsInsteadOfFallingBackToAll(string selection)
     {
         var exception = Assert.Throws<ArgumentException>(

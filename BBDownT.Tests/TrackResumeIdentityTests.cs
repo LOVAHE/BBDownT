@@ -65,13 +65,14 @@ public class TrackResumeIdentityTests
     [Fact]
     public void MuxInputCleanup_RemovesTheCorrespondingResumeRecord()
     {
-        var deleted = new List<string>();
-        var input = Path.GetFullPath("cache/track.mp4");
-        var final = Path.GetFullPath("output/final.mp4");
+        using var files = new MediaTestDirectory();
+        var input = files.Write("track.mp4", "video");
+        var record = files.Write("track.mp4.resume", "{}");
 
-        MediaOutput.DeleteInput(input, final, deleted.Add);
+        MediaOutput.DeleteInput(input, files.FilePath("final.mp4"));
 
-        Assert.Equal(new[] { input, input + ".resume" }, deleted);
+        Assert.False(File.Exists(input));
+        Assert.False(File.Exists(record));
     }
 
     private static Page IntlPage(string episode) => new(1, "", "", episode, "E1", 0, 0);

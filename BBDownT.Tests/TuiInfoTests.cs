@@ -1,6 +1,5 @@
 using BBDownT.Core;
 using BBDownT.Core.Entity;
-using Spectre.Console;
 using static BBDownT.Core.Entity.Entity;
 
 namespace BBDownT.Tests;
@@ -26,7 +25,7 @@ public class TuiInfoTests
         [new ViewPoint { title = "开场", start = 0, end = 60 }, new ViewPoint { title = "正题", start = 60, end = 754 }],
         [new SkipSegment(105, 132.4, "sponsor")]);
 
-    private static string Plain(string line) => Markup.Remove(line);
+    private static string Plain(string line) => Ansi.Render(line, int.MaxValue, AnsiMode.Plain);
 
     [Theory]
     [InlineData(40)]
@@ -34,15 +33,7 @@ public class TuiInfoTests
     public void EveryLineFitsTheTerminalWidth(int width)
     {
         var lines = TuiApp.InfoLines(Sample(string.Join('\n', Enumerable.Range(1, 12).Select(i => $"第 {i} 行简介"))), true, true, width);
-        Assert.All(lines, line => Assert.True(Cells(Plain(line)) < width, line));
-    }
-
-    private static int Cells(string text)
-    {
-        var total = 0;
-        var elements = System.Globalization.StringInfo.GetTextElementEnumerator(text);
-        while (elements.MoveNext()) total += TuiApp.Cells((string)elements.Current);
-        return total;
+        Assert.All(lines, line => Assert.True(Ansi.Width(Plain(line)) < width, line));
     }
 
     [Fact]
@@ -55,7 +46,7 @@ public class TuiInfoTests
     public void EmojiAndTabsCountTheirRealWidthWhenWrapping()
     {
         var lines = TuiApp.Wrap("abc\tdef " + string.Concat(Enumerable.Repeat("🎉", 30)) + " ❤️❤️❤️", 20);
-        Assert.All(lines, line => Assert.True(new Spectre.Console.Rendering.Segment(line).CellCount() <= 20 && Cells(line) <= 20, line));
+        Assert.All(lines, line => Assert.True(Ansi.Width(line) <= 20, line));
         Assert.DoesNotContain(lines, line => line.Contains('\t'));
     }
 

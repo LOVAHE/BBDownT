@@ -15,23 +15,14 @@ internal sealed class OutputOwnership(string indexPath)
     internal static OutputOwnership Default { get; } = new(Path.Combine(Program.APP_DIR, FileName));
 
     private readonly object gate = new();
-    private Func<string, bool>? artifactExistsOverride;
-    private Func<string, string?>? ownerLookupOverride;
     private Dictionary<string, string>? owners;
     private long loadedLength = -1;
-
-    internal OutputOwnership(string indexPath, Func<string, bool> artifactExists,
-        Func<string, string?> ownerLookup) : this(indexPath)
-    {
-        artifactExistsOverride = artifactExists;
-        ownerLookupOverride = ownerLookup;
-    }
 
     internal string Resolve(string savePath, Page page, bool multiPage)
     {
         lock (gate)
         {
-            if (!IsUsableArtifact(savePath)) return savePath;
+            if (!Program.IsUsableArtifact(savePath)) return savePath;
             var owner = OwnerOf(savePath);
             if (owner is null || owner == Identity(page)) return savePath;
 
@@ -54,7 +45,7 @@ internal sealed class OutputOwnership(string indexPath)
                 var title = OutputNameLimit.Shorten(titleStem,
                     OutputNameLimit.MaxFileNameBytes - Encoding.UTF8.GetByteCount(ending));
                 var alternative = directory + title + ending;
-                var alternativeOwner = IsUsableArtifact(alternative) ? OwnerOf(alternative) : null;
+                var alternativeOwner = Program.IsUsableArtifact(alternative) ? OwnerOf(alternative) : null;
                 if (alternativeOwner is null || alternativeOwner == Identity(page))
                 {
                     Log(T($"{savePath}属于其他视频, 本视频将保存为: {alternative}", $"{savePath} belongs to another video; saving this one as: {alternative}"));
@@ -73,15 +64,7 @@ internal sealed class OutputOwnership(string indexPath)
         }
     }
 
-    private bool IsUsableArtifact(string path) => artifactExistsOverride?.Invoke(path) ?? Program.IsUsableArtifact(path);
-
-    private string? OwnerOf(string path)
-    {
-        var fullPath = Path.GetFullPath(path);
-        return ownerLookupOverride is not null
-            ? ownerLookupOverride(fullPath)
-            : Owners().GetValueOrDefault(fullPath);
-    }
+    private string? OwnerOf(string path) => Owners().GetValueOrDefault(Path.GetFullPath(path));
 
     internal void Record(string savePath, Page page)
     {
@@ -90,19 +73,11 @@ internal sealed class OutputOwnership(string indexPath)
         var identity = Identity(page);
         lock (gate)
         {
-            var current = Owners();
-            if (current.TryGetValue(path, out var owner) && owner == identity) return;
+            if (OwnerOf(path) == identity) return;
             try
             {
-                var line = $"{identity}\t{path}\n";
-                var expectedLength = loadedLength + Encoding.UTF8.GetByteCount(line);
-                File.AppendAllText(indexPath, line);
-                if (ReferenceEquals(current, owners) && IndexLength() == expectedLength)
-                {
-                    current[path] = identity;
-                    loadedLength = expectedLength;
-                }
-                else owners = null;
+                File.AppendAllText(indexPath, $"{identity}\t{path}\n");
+                owners = null;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

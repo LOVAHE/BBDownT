@@ -20,7 +20,6 @@ internal sealed class CookieScopedRedirectHandler(HttpMessageHandler innerHandle
             {
                 request.Method = HttpMethod.Get;
                 request.Content = null;
-                if (request.Headers.TransferEncodingChunked == true) request.Headers.TransferEncodingChunked = false;
             }
             request.RequestUri = target;
             response = await base.SendAsync(request, cancellationToken);

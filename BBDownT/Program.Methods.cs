@@ -78,31 +78,16 @@ internal partial class Program
     /// <summary>
     /// 解析用户指定的编码优先级
     /// </summary>
-    /// <param name="myOption"></param>
-    /// <returns></returns>
     internal static Dictionary<string, byte> ParseEncodingPriority(MyOption myOption, out string firstEncoding)
     {
-        var encodingPriority = new Dictionary<string, byte>();
-        firstEncoding = "";
-        if (myOption.EncodingPriority != null)
-        {
-            var encodingPriorityTemp = myOption.EncodingPriority
-                .ToUpper()
-                .Replace('，', ',')
-                .Replace("-", string.Empty)
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Where(s => !string.IsNullOrEmpty(s)).ToList();
-            byte index = 0;
-            firstEncoding = encodingPriorityTemp.FirstOrDefault() ?? "";
-            foreach (string encoding in encodingPriorityTemp)
-            {
-                if (encodingPriority.ContainsKey(encoding))
-                    continue;
-                encodingPriority[encoding] = index;
-                index++;
-            }
-        }
-        return encodingPriority;
+        var encodings = (myOption.EncodingPriority ?? "")
+            .ToUpper()
+            .Replace('，', ',')
+            .Replace("-", string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct().ToList();
+        firstEncoding = encodings.FirstOrDefault() ?? "";
+        return encodings.Index().ToDictionary(pair => pair.Item, pair => (byte)pair.Index);
     }
 
     private static BBDownTDanmakuFormat[] ParseDownloadDanmakuFormats(MyOption myOption)
@@ -124,32 +109,18 @@ internal partial class Program
     /// <summary>
     /// 解析用户输入的清晰度规格优先级
     /// </summary>
-    /// <param name="myOption"></param>
-    /// <returns></returns>
     internal static Dictionary<string, int> ParseDfnPriority(MyOption myOption) => ParseDfnPriority(myOption.DfnPriority);
 
     internal static Dictionary<string, int> ParseDfnPriority(string? text)
-    {
-        var dfnPriority = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        if (text != null)
-        {
-            var dfnPriorityTemp = text.Replace("，", ",").Split(',').Select(s => QualityNames.Normalize(s.ToUpper().Trim())).Where(s => !string.IsNullOrEmpty(s));
-            int index = 0;
-            foreach (string dfn in dfnPriorityTemp)
-            {
-                if (dfnPriority.ContainsKey(dfn)) { continue; }
-                dfnPriority[dfn] = index;
-                index++;
-            }
-        }
-        return dfnPriority;
-    }
+        => (text ?? "").Replace("，", ",").Split(',')
+            .Select(s => QualityNames.Normalize(s.ToUpper().Trim()))
+            .Where(s => !string.IsNullOrEmpty(s))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Index().ToDictionary(pair => pair.Item, pair => pair.Index, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// 寻找并设置所需的二进制文件
     /// </summary>
-    /// <param name="myOption"></param>
-    /// <exception cref="Exception"></exception>
     internal static void FindBinaries(MyOption myOption)
     {
         if (SpaceBatchDownload.IsExportOnly(myOption)) return;
@@ -255,7 +226,6 @@ internal partial class Program
     /// <summary>
     /// 处理有冲突的选项
     /// </summary>
-    /// <param name="myOption"></param>
     internal static void HandleConflictingOptions(MyOption myOption)
     {
         //手动选择时不能隐藏流
@@ -273,7 +243,6 @@ internal partial class Program
     /// <summary>
     /// 设置用户输入的自定义工作目录
     /// </summary>
-    /// <param name="myOption"></param>
     private static void ChangeWorkingDir(MyOption myOption)
     {
         if (!string.IsNullOrEmpty(myOption.WorkDir))
@@ -282,10 +251,7 @@ internal partial class Program
             myOption.WorkDir = Environment.ExpandEnvironmentVariables(myOption.WorkDir);
             var dir = Path.GetFullPath(myOption.WorkDir);
             OutputPathPolicy.ResolveArtifact(dir, myOption.RestrictedOutputRoot);
-            if (!Directory.Exists(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
+            Directory.CreateDirectory(dir);
             //设置工作目录
             Environment.CurrentDirectory = dir;
             LogDebug(T("切换工作目录至：{0}", "Working directory: {0}"), dir);
@@ -295,7 +261,6 @@ internal partial class Program
     /// <summary>
     /// 加载用户的认证信息（cookie或token）
     /// </summary>
-    /// <param name="myOption"></param>
     private static string? LoadCredentials(MyOption myOption)
     {
         var loaded = IntlCookieStore.Load(Config.COOKIE, APP_DIR, myOption.UseIntlApi);
@@ -326,35 +291,25 @@ internal partial class Program
         Config.TOKEN = File.ReadAllText(path).Replace("access_token=", "").Trim();
     }
 
-    private static object fileLock = new object();
     public static void SaveAidToFile(string archiveKey)
     {
-        lock (fileLock)
-        {
-            string filePath = Path.Combine(APP_DIR, "BBDownT.archives");
-            LogDebug(T("文件路径：{0}", "File path: {0}"), filePath);
-            File.AppendAllText(filePath, $"{archiveKey}|");
-        }
+        string filePath = Path.Combine(APP_DIR, "BBDownT.archives");
+        LogDebug(T("文件路径：{0}", "File path: {0}"), filePath);
+        File.AppendAllText(filePath, $"{archiveKey}|");
     }
 
     public static bool CheckAidFromFile(string archiveKey)
     {
-        lock (fileLock)
-        {
-            string filePath = Path.Combine(APP_DIR, "BBDownT.archives");
-            if (!File.Exists(filePath)) return false;
-            LogDebug(T("文件路径：{0}", "File path: {0}"), filePath);
-            var text = File.ReadAllText(filePath);
-            return text.Split('|').Any(item => item == archiveKey);
-        }
+        string filePath = Path.Combine(APP_DIR, "BBDownT.archives");
+        if (!File.Exists(filePath)) return false;
+        LogDebug(T("文件路径：{0}", "File path: {0}"), filePath);
+        var text = File.ReadAllText(filePath);
+        return text.Split('|').Any(item => item == archiveKey);
     }
 
     /// <summary>
     /// 获取选中的分P列表
     /// </summary>
-    /// <param name="myOption"></param>
-    /// <param name="vInfo"></param>
-    /// <returns></returns>
     internal static List<string>? GetSelectedPages(MyOption myOption, VInfo vInfo)
     {
         List<string>? selectedPages = null;
@@ -386,9 +341,6 @@ internal partial class Program
     /// <summary>
     /// 处理CDN域名
     /// </summary>
-    /// <param name="myOption"></param>
-    /// <param name="video"></param>
-    /// <param name="audio"></param>
     internal static void HandlePcdn(MyOption myOption, Video? selectedVideo, Audio? selectedAudio)
     {
         // International WEB URLs can be signed for the returned CDN host.
@@ -459,8 +411,6 @@ internal partial class Program
     /// <summary>
     /// 打印解析到的各个轨道信息
     /// </summary>
-    /// <param name="parsedResult"></param>
-    /// <param name="pageDur"></param>
     private static void PrintAllTracksInfo(ParsedResult parsedResult, int pageDur, bool onlyShowInfo)
     {
         if (parsedResult.BackgroundAudioTracks.Any() && parsedResult.RoleAudioList.Any())
@@ -528,9 +478,6 @@ internal partial class Program
     /// <summary>
     /// 引导用户进行手动选择轨道
     /// </summary>
-    /// <param name="parsedResult"></param>
-    /// <param name="vIndex"></param>
-    /// <param name="aIndex"></param>
     private static void SelectTrackManually(ParsedResult parsedResult, ref int vIndex, ref int aIndex)
     {
         if (parsedResult.VideoTracks.Any())
@@ -569,7 +516,6 @@ internal partial class Program
     /// <summary>
     /// 下载轨道
     /// </summary>
-    /// <returns></returns>
     internal static string GetTrackResumeIdentity(Page page, string apiType, string role,
         Video? video = null, Audio? audio = null, string? variant = null)
     {

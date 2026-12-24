@@ -59,7 +59,7 @@ public class RangeDownloadTests
             await File.WriteAllTextAsync(userFile, "user");
             await File.WriteAllTextAsync(shortUserFile, "short-user");
 
-            Assert.Equal(3, BBDownTDownloadUtil.DeleteStaleClipFiles(destination));
+            BBDownTDownloadUtil.DeleteStaleClipFiles(destination);
             Assert.False(File.Exists(matching));
             Assert.False(File.Exists(matchingSidecar));
             Assert.False(File.Exists(orphanSidecar));
@@ -81,20 +81,22 @@ public class RangeDownloadTests
         }
     }
 
-
     [Theory]
     [InlineData(null)]
     [InlineData(0L)]
-    public void EnsureKnownPositiveFileSize_RejectsUnavailableLength(long? contentLength)
+    public void GetTotalFileSize_RejectsUnavailableLength(long? contentLength)
     {
-        Assert.Throws<InvalidDataException>(
-            () => BBDownTDownloadUtil.EnsureKnownPositiveFileSize(contentLength));
+        using var response = new HttpResponseMessage(HttpStatusCode.OK);
+        response.Content.Headers.ContentLength = contentLength;
+
+        Assert.Throws<InvalidDataException>(() => BBDownTDownloadUtil.GetTotalFileSize(response));
     }
 
     [Fact]
     public void GetTotalFileSize_RejectsUnexpectedSuccessfulStatus()
     {
-        Assert.Throws<InvalidDataException>(() =>
-            BBDownTDownloadUtil.GetTotalFileSize(HttpStatusCode.NoContent, null, null));
+        using var response = new HttpResponseMessage(HttpStatusCode.NoContent);
+
+        Assert.Throws<InvalidDataException>(() => BBDownTDownloadUtil.GetTotalFileSize(response));
     }
 }

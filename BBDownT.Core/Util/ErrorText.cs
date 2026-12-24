@@ -104,7 +104,7 @@ public static partial class ErrorText
         return causes.Any(cause => cause is OperationCanceledException) ? T("操作已取消", "operation canceled") : null;
     }
 
-    private static IEnumerable<Exception> Causes(Exception error)
+    internal static IEnumerable<Exception> Causes(Exception error)
     {
         for (Exception? cause = error; cause is not null; cause = cause.InnerException) yield return cause;
     }

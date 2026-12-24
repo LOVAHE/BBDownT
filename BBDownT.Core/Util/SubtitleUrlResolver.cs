@@ -23,16 +23,7 @@ internal static class SubtitleUrlResolver
             || !uri.Host.Equals("subtitle.bilibili.com", StringComparison.OrdinalIgnoreCase))
             return url;
 
-        string encodedPath = uri.AbsolutePath[1..];
-        for (int i = 0; i < encodedPath.Length; i++)
-        {
-            if (encodedPath[i] != '%') continue;
-            if (i + 2 >= encodedPath.Length || !Uri.IsHexDigit(encodedPath[i + 1]) || !Uri.IsHexDigit(encodedPath[i + 2]))
-                throw new FormatException(T("字幕地址包含无效的百分号编码", "The subtitle URL contains invalid percent-encoding"));
-            i += 2;
-        }
-
-        string cipher = Uri.UnescapeDataString(encodedPath);
+        string cipher = Uri.UnescapeDataString(uri.AbsolutePath[1..]);
         foreach (var (prefix, key) in Encodings)
         {
             var decoded = new char[cipher.Length];

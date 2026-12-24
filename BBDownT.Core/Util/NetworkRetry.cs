@@ -17,7 +17,7 @@ internal static class NetworkRetry
     internal static bool IsTransient(Exception error, CancellationToken cancellationToken = default)
     {
         if (cancellationToken.IsCancellationRequested) return false;
-        var causes = Causes(error).ToArray();
+        var causes = ErrorText.Causes(error).ToArray();
         if (causes.Any(cause => cause is AuthenticationException
             || cause is HttpRequestException { HttpRequestError: HttpRequestError.UserAuthenticationError }
             || cause is HttpIOException { HttpRequestError: HttpRequestError.UserAuthenticationError })) return false;
@@ -108,11 +108,6 @@ internal static class NetworkRetry
         or SocketError.NetworkUnreachable or SocketError.HostDown or SocketError.HostUnreachable
         or SocketError.ConnectionAborted or SocketError.ConnectionReset or SocketError.ConnectionRefused
         or SocketError.TimedOut;
-
-    private static IEnumerable<Exception> Causes(Exception error)
-    {
-        for (Exception? cause = error; cause is not null; cause = cause.InnerException) yield return cause;
-    }
 }
 
 internal sealed class DownloadInterruptedException(string message, Exception? inner = null) : IOException(message, inner);

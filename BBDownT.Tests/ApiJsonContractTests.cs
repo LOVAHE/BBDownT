@@ -1,4 +1,3 @@
-using System.Data;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -52,15 +51,14 @@ public class ApiJsonContractTests
         using var body = Body("""{"Url":"fixture","AudioOnly":true,"CallBackWebHook":"https://example.test/callback"}""");
         var context = Context(body);
 
-        var binding = await MyOptionBindingResult<ServeRequestOptions>.BindAsync(context);
+        var request = (await ServeRequestBinding.BindAsync(context)).Request;
 
-        Assert.True(binding.IsValid);
-        Assert.NotNull(binding.Result);
-        Assert.Equal("fixture", binding.Result.Url);
-        Assert.True(binding.Result.AudioOnly);
-        Assert.True(binding.Result.MultiThread);
-        Assert.True(binding.Result.ForceHttp);
-        Assert.Equal("https://example.test/callback", binding.Result.CallBackWebHook);
+        Assert.NotNull(request);
+        Assert.Equal("fixture", request.Url);
+        Assert.True(request.AudioOnly);
+        Assert.True(request.MultiThread);
+        Assert.True(request.ForceHttp);
+        Assert.Equal("https://example.test/callback", request.CallBackWebHook);
     }
 
     [Fact]
@@ -71,10 +69,9 @@ public class ApiJsonContractTests
              "FilePattern":null,"DelayPerPage":null,"AudioLanguage":null,"CallBackWebHook":null}
             """);
 
-        var binding = await MyOptionBindingResult<ServeRequestOptions>.BindAsync(Context(body));
+        var request = (await ServeRequestBinding.BindAsync(Context(body))).Request;
 
-        Assert.True(binding.IsValid);
-        var request = binding.Result!;
+        Assert.NotNull(request);
         Assert.Equal("", request.AccessToken);
         Assert.Equal("", request.Cookie);
         Assert.Equal("", request.Aria2cProxy);
@@ -87,17 +84,13 @@ public class ApiJsonContractTests
     }
 
     [Theory]
-    [InlineData("null", typeof(NoNullAllowedException))]
-    [InlineData("{", typeof(JsonException))]
-    public async Task RequestBinding_RejectsNullOrMalformedJson(string json, Type errorType)
+    [InlineData("null")]
+    [InlineData("{")]
+    public async Task RequestBinding_RejectsNullOrMalformedJson(string json)
     {
         using var body = Body(json);
 
-        var binding = await MyOptionBindingResult<ServeRequestOptions>.BindAsync(Context(body));
-
-        Assert.False(binding.IsValid);
-        Assert.Null(binding.Result);
-        Assert.IsType(errorType, binding.Exception);
+        Assert.Null((await ServeRequestBinding.BindAsync(Context(body))).Request);
     }
 
     [Fact]

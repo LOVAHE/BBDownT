@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Data;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -10,32 +9,23 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace BBDownT;
 
-record struct MyOptionBindingResult<T>(T? Result, Exception? Exception)
+record struct ServeRequestBinding(ServeRequestOptions? Request)
 {
     private static readonly JsonSerializerOptions RequestOptions = new()
     {
         TypeInfoResolver = SourceGenerationContext.Default.WithAddedModifier(KeepDefaultForNull)
     };
 
-    public bool IsValid => Exception is null;
-
-    public static async ValueTask<MyOptionBindingResult<T>> BindAsync(HttpContext httpContext)
+    public static async ValueTask<ServeRequestBinding> BindAsync(HttpContext httpContext)
     {
         try
         {
-            if (!RequestOptions.TryGetTypeInfo(typeof(T), out var jsonTypeInfo))
-            {
-                return new(default, new InvalidOperationException($"Cannot find TypeInfo for type {typeof(T)}"));
-            }
-            var item = await httpContext.Request.ReadFromJsonAsync(jsonTypeInfo);
-
-            if (item is null) return new(default, new NoNullAllowedException());
-
-            return new((T)item, null);
+            var typeInfo = RequestOptions.GetTypeInfo(typeof(ServeRequestOptions));
+            return new((ServeRequestOptions?)await httpContext.Request.ReadFromJsonAsync(typeInfo));
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            return new(default, ex);
+            return new(null);
         }
     }
 
@@ -52,9 +42,8 @@ record struct MyOptionBindingResult<T>(T? Result, Exception? Exception)
     }
 }
 
+[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
 [JsonSerializable(typeof(ProblemDetails))]
-[JsonSerializable(typeof(ValidationProblemDetails))]
-[JsonSerializable(typeof(HttpValidationProblemDetails))]
 [JsonSerializable(typeof(DownloadTask))]
 [JsonSerializable(typeof(List<DownloadTask>))]
 [JsonSerializable(typeof(DownloadTaskCollection))]
@@ -64,6 +53,7 @@ public partial class AppJsonSerializerContext : JsonSerializerContext
 
 }
 
+[JsonSourceGenerationOptions(GenerationMode = JsonSourceGenerationMode.Metadata)]
 [JsonSerializable(typeof(MyOption))]
 [JsonSerializable(typeof(ServeRequestOptions))]
 internal partial class SourceGenerationContext : JsonSerializerContext

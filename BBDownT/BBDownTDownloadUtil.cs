@@ -371,11 +371,7 @@ internal static class BBDownTDownloadUtil
     }
 
     public static async Task DownloadFileAsync(string url, string path, DownloadConfig config,
-        HttpClient? httpClient = null, DownloadResourceMetadata? expectedResource = null)
-        => await DownloadFileAsync(url, path, config, httpClient, expectedResource, null);
-
-    private static async Task DownloadFileAsync(string url, string path, DownloadConfig config,
-        HttpClient? httpClient, DownloadResourceMetadata? expectedResource, IDownloadProgressReporter? reporter)
+        HttpClient? httpClient = null, DownloadResourceMetadata? expectedResource = null, IDownloadProgressReporter? reporter = null)
     {
         config.CancellationToken.ThrowIfCancellationRequested();
         if (string.IsNullOrEmpty(url)) return;
@@ -738,36 +734,17 @@ internal static class BBDownTDownloadUtil
         => "_" + Path.GetFileNameWithoutExtension(destinationPath)
             + (Path.GetExtension(destinationPath).Equals(".mp4", StringComparison.OrdinalIgnoreCase) ? ".vclip" : ".aclip");
 
-    internal static int DeleteStaleClipFiles(string destinationPath)
+    internal static void DeleteStaleClipFiles(string destinationPath)
     {
-        var directory = Path.GetDirectoryName(destinationPath);
-        if (string.IsNullOrEmpty(directory))
-        {
-            directory = Directory.GetCurrentDirectory();
-        }
-        if (!Directory.Exists(directory))
-        {
-            return 0;
-        }
-
-        var expectedSuffix = GetClipSuffix(destinationPath);
+        var suffix = GetClipSuffix(destinationPath);
         var indexLength = ClipIndexFormat.Length;
-        var deletedCount = 0;
-        foreach (var candidate in Directory.EnumerateFiles(directory))
+        foreach (var file in Directory.EnumerateFiles(Path.GetDirectoryName(destinationPath)!))
         {
-            var fileName = Path.GetFileName(candidate);
-            var generatedSuffix = fileName.Length >= indexLength ? fileName[indexLength..] : string.Empty;
-            if (fileName.Length < indexLength
-                || (generatedSuffix != expectedSuffix && generatedSuffix != expectedSuffix + ".resume")
-                || !fileName.AsSpan(0, indexLength).ToString().All(char.IsDigit))
-            {
-                continue;
-            }
-
-            File.Delete(candidate);
-            deletedCount++;
+            var name = Path.GetFileName(file);
+            if (name.Length > indexLength && name[..indexLength].All(char.IsDigit)
+                && (name[indexLength..] == suffix || name[indexLength..] == suffix + ".resume"))
+                File.Delete(file);
         }
-        return deletedCount;
     }
 
     internal static long FitClipSize(long fileSize, long largest) =>
@@ -795,11 +772,6 @@ internal static class BBDownTDownloadUtil
         return clips;
     }
 
-    internal static async Task<long> GetFileSizeAsync(string url, HttpClient? httpClient = null,
-        bool? international = null, Func<TimeSpan, CancellationToken, Task>? retryDelay = null,
-        CancellationToken cancellationToken = default)
-        => (await GetResourceMetadataAsync(url, httpClient, international, retryDelay, cancellationToken)).TotalLength;
-
     internal static async Task<DownloadResourceMetadata> GetResourceMetadataAsync(string url,
         HttpClient? httpClient = null, bool? international = null,
         Func<TimeSpan, CancellationToken, Task>? retryDelay = null, CancellationToken cancellationToken = default,
@@ -815,11 +787,7 @@ internal static class BBDownTDownloadUtil
         using var response = await SendMediaRequestAsync(httpClient ?? AppHttpClient,
             httpRequestMessage, cancellationToken);
         NetworkRetry.EnsureSuccessStatusCode(response);
-        var size = GetTotalFileSize(
-            response.StatusCode,
-            response.Content.Headers.ContentLength,
-            response.Content.Headers.ContentRange);
-        return new DownloadResourceMetadata(size, DownloadResumeValidator.FromResponse(response, allowBareCdnTag));
+        return new DownloadResourceMetadata(GetTotalFileSize(response), DownloadResumeValidator.FromResponse(response, allowBareCdnTag));
     }
 
     private static async Task<DownloadResourceMetadata?> TryGetResourceMetadataAsync(string url,
@@ -831,27 +799,16 @@ internal static class BBDownTDownloadUtil
         catch (InvalidDataException) { return null; }
     }
 
-    internal static long GetTotalFileSize(
-        HttpStatusCode statusCode,
-        long? contentLength,
-        ContentRangeHeaderValue? contentRange)
+    internal static long GetTotalFileSize(HttpResponseMessage response)
     {
-        return statusCode switch
+        var length = response.StatusCode switch
         {
-            HttpStatusCode.OK => EnsureKnownPositiveFileSize(contentLength),
-            HttpStatusCode.PartialContent => EnsureKnownPositiveFileSize(contentRange?.Length),
-            _ => throw new InvalidDataException(T($"不支持的文件大小响应状态: {(int)statusCode}", $"Unsupported file size response status: {(int)statusCode}"))
+            HttpStatusCode.OK => response.Content.Headers.ContentLength,
+            HttpStatusCode.PartialContent => response.Content.Headers.ContentRange?.Length,
+            _ => throw new InvalidDataException(T($"不支持的文件大小响应状态: {(int)response.StatusCode}", $"Unsupported file size response status: {(int)response.StatusCode}"))
         };
-    }
-
-    internal static long EnsureKnownPositiveFileSize(long? contentLength)
-    {
-        if (contentLength is null or <= 0)
-        {
-            throw new InvalidDataException(T("服务器未返回有效的 Content-Length，无法进行多线程分段下载", "The server returned no valid Content-Length, so multi-threaded download isn't possible"));
-        }
-
-        return contentLength.Value;
+        return length > 0 ? length.Value
+            : throw new InvalidDataException(T("服务器未返回有效的 Content-Length，无法进行多线程分段下载", "The server returned no valid Content-Length, so multi-threaded download isn't possible"));
     }
 
     /// <summary>

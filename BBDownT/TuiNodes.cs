@@ -6,7 +6,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using BBDownT.Core.Util;
-using Spectre.Console;
+using static BBDownT.Ansi;
 using static BBDownT.Core.UiText;
 
 namespace BBDownT;
@@ -26,7 +26,7 @@ internal static partial class TuiApp
         {
             var editor = ConfigFileEditor.Load(Path.Combine(Program.APP_DIR, "BBDownT.config"));
             if (EditSetting(Settings.First(s => s.Kind == "node"), editor) is not { } note) return;
-            AnsiConsole.MarkupLine($"  {note}");
+            Print($"  {note}");
             terminal.WriteLine();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)

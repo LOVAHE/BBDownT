@@ -93,8 +93,8 @@ public class DownloadNodesTests
             """);
         var result = new BBDownT.Core.Entity.ParsedResult();
 
-        PlayResponseMapper.MapDashVideos(root, result, 1, true, false, _ => false);
-        PlayResponseMapper.MapDashAudioAndDubbing(root, root, result, 1, "1", "2", true, false, false, _ => false);
+        PlayResponseMapper.MapDashVideos(root, result, 1, true, false);
+        PlayResponseMapper.MapDashAudioAndDubbing(root, root, result, 1, "1", "2", true, false, false);
 
         Assert.Equal([Cosov, Akamai], Assert.Single(result.VideoTracks).urls);
         Assert.Equal([Akamai], Assert.Single(result.AudioTracks).urls);
@@ -111,7 +111,7 @@ public class DownloadNodesTests
             """);
         var result = new BBDownT.Core.Entity.ParsedResult();
 
-        PlayResponseMapper.MapIntl(root, result, _ => false);
+        PlayResponseMapper.MapIntl(root, result);
 
         Assert.Equal([Cosov, Akamai], Assert.Single(result.VideoTracks).urls);
         Assert.Equal([Cosov, Akamai], Assert.Single(result.AudioTracks).urls);

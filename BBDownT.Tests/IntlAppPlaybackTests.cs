@@ -113,7 +113,7 @@ public class IntlAppPlaybackTests
         stream["stream_info"]!["description"] = " Future quality ";
         using var document = JsonDocument.Parse(response.ToJsonString());
         var mapped = new ParsedResult();
-        PlayResponseMapper.MapIntl(document.RootElement, mapped, _ => false);
+        PlayResponseMapper.MapIntl(document.RootElement, mapped);
         Assert.Contains(mapped.VideoTracks, track => track.id == "777" && track.dfn == "Future quality");
     }
 

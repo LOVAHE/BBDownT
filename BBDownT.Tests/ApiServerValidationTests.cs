@@ -134,6 +134,7 @@ public class ApiServerValidationTests
     [InlineData("fc00::1", true)]
     [InlineData("fd00::1", true)]
     [InlineData("::1", true)]
+    [InlineData("::", true)]
     public void IsPrivateOrReservedAddress_ClassifiesNetworkBoundary(string value, bool expected)
     {
         Assert.Equal(expected, BBDownTApiServer.IsPrivateOrReservedAddress(IPAddress.Parse(value)));
