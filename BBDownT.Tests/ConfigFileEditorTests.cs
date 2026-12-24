@@ -55,6 +55,34 @@ public class ConfigFileEditorTests
         }
     }
 
+    [Theory]
+    [InlineData("--delay-per-page\n\n# seconds\n2\n", "--delay-per-page", false, "2", "\n# seconds\n")]
+    [InlineData("--aria2c-args\n-x 16\n", "--aria2c-args", false, "-x 16", "")]
+    [InlineData("--multi-thread\n# off\nfalse\n--skip-cover\n", "--multi-thread", true, "false", "# off\n--skip-cover\n")]
+    [InlineData("--multi-thread\n--skip-cover\n", "--multi-thread", true, "true", "--skip-cover\n")]
+    public void ValueOnALaterLine_IsReadLikeTheConfigParserAndRemovedWithItsOption(string text, string option, bool flag,
+        string expected, string remaining)
+    {
+        var path = Temp(text);
+        try
+        {
+            var command = CommandLineInvoker.GetRootCommand(_ => Task.CompletedTask);
+            var args = new List<string> { "BV1xx411c7mD", "--config-file", path };
+            var editor = ConfigFileEditor.Load(path);
+
+            Assert.True(BBDownTConfigParser.HandleConfig(args, command));
+            Assert.Contains(expected == "true" ? option : $"{option}={expected}", args);
+            Assert.Equal(expected, editor.Get([option], flag));
+            editor.Set([option], null, flag);
+            editor.Save();
+            Assert.Equal(remaining, File.ReadAllText(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void Set_CreatesTheFileWhenMissing()
     {

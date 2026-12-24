@@ -139,8 +139,16 @@ internal static partial class TuiApp
         }
     }
 
+    internal static bool IsVideoInput(string input) =>
+        new[] { "http", "bv", "av", "cheese/", "ep", "ss", "md" }.Any(prefix => input.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+
     private static async Task DownloadAsync(string url)
     {
+        if (!IsVideoInput(url))
+        {
+            Fail(url, T("输入有误", "Invalid input"));
+            return;
+        }
         if (SpaceBatchDownload.IsSpaceUrl(url))
         {
             Fail(url, T("UP 主空间请用命令行下载：bbdownt <链接> --download-all", "Download uploader spaces from the command line: bbdownt <link> --download-all"));
@@ -377,6 +385,7 @@ internal static partial class TuiApp
         }
         Redraw(drawn, []);
         downloading = false;
+        while (Console.KeyAvailable) Console.ReadKey(true);
         Show(true);
 
         Exception? failure = null;
@@ -426,7 +435,7 @@ internal static partial class TuiApp
                     AnsiConsole.MarkupLine($"    [{Accent}]{Esc(Fit(summary, space - Width(Size(size)) - 4))}[/]  [{Dim}]{Size(size)}[/]");
                 }
             }
-            if (saved.FirstOrDefault() is { } path)
+            if ((saved.FirstOrDefault(p => Path.GetExtension(p) is ".mp4" or ".m4a") ?? saved.FirstOrDefault()) is { } path)
                 AnsiConsole.MarkupLine($"    [{Dim}]{Esc(FitTail(DisplayPath(path), Math.Max(10, WindowWidth() - 5)))}[/]");
             terminal.WriteLine();
             return;
@@ -459,6 +468,8 @@ internal static partial class TuiApp
                 AnsiConsole.MarkupLine($"    [{Dim}]{Esc(line)}[/]");
         }
         if (failed.Count > 5) AnsiConsole.MarkupLine($"    [{Dim}]{T($"还有 {failed.Count - 5} 个失败", $"{failed.Count - 5} more failed")}[/]");
+        var waiting = states.Count(s => s.Status == ItemStatus.Waiting);
+        if (waiting > 0) AnsiConsole.MarkupLine($"  [{Dim}]○ {T($"剩余 {waiting} 个分P未处理", $"{waiting} remaining part(s) skipped")}[/]");
         var folder = saved.Select(Path.GetDirectoryName).FirstOrDefault(d => !string.IsNullOrEmpty(d));
         if (folder is not null) AnsiConsole.MarkupLine($"    [{Dim}]{Esc(FitTail(DisplayPath(folder) + "/", Math.Max(10, WindowWidth() - 5)))}[/]");
         terminal.WriteLine();
@@ -977,6 +988,8 @@ internal static partial class TuiApp
         new(T("工具", "Tools"), T("aria2c 参数", "aria2c arguments"), ["--aria2c-args"], "text", [], T("默认", "Default"))
     ];
 
+    private static bool IsFlag(Setting setting) => setting.Choices.Any(c => c.Value == "true");
+
     private static string SettingValue(Setting setting, ConfigFileEditor editor)
     {
         switch (setting.Kind)
@@ -992,7 +1005,7 @@ internal static partial class TuiApp
                 }
                 return "web";
             case "choice":
-                var chosen = editor.Get(setting.Aliases)?.Trim().ToLowerInvariant();
+                var chosen = editor.Get(setting.Aliases, IsFlag(setting))?.Trim().ToLowerInvariant();
                 return string.IsNullOrEmpty(chosen) ? ChoiceDefault(setting, editor) : chosen;
             default:
                 return editor.Get(setting.Aliases)?.Trim() ?? "";
@@ -1025,10 +1038,10 @@ internal static partial class TuiApp
             case "bool":
                 if (value == setting.Default) editor.Set(setting.Aliases, null, flag: true);
                 else if (value == "true") editor.Set(setting.Aliases, "", flag: true);
-                else editor.Set(setting.Aliases, "false");
+                else editor.Set(setting.Aliases, "false", flag: true);
                 break;
             case "choice":
-                editor.Set(setting.Aliases, string.IsNullOrEmpty(value) || value == ChoiceDefault(setting, editor) ? null : value);
+                editor.Set(setting.Aliases, string.IsNullOrEmpty(value) || value == ChoiceDefault(setting, editor) ? null : value, IsFlag(setting));
                 break;
             case "api":
                 foreach (var aliases in ApiAliases) editor.Set(aliases, null, flag: true);

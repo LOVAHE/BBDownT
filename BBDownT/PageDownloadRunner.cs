@@ -22,7 +22,7 @@ internal sealed class PageDownloadRunner(
     internal async Task RunAsync(
         List<Page> pages, bool saveArchives, int delaySeconds,
         Func<Page, Task<DownloadPageOutcome>> downloadPage, IReadOnlyCollection<Page>? allPages = null,
-        CancellationToken cancellationToken = default, string archiveVariant = "")
+        CancellationToken cancellationToken = default, string archiveVariant = "", Action<Page>? skipped = null)
     {
         // A legacy AID cannot prove completion of every page. Only the original
         // unfiltered list can confirm that an AID still represents one page.
@@ -49,6 +49,7 @@ internal sealed class PageDownloadRunner(
             if (archived)
             {
                 log(T($"P{page.index}已下载过, 跳过下载...", $"P{page.index} is in the download archive, skipping..."));
+                skipped?.Invoke(page);
                 continue;
             }
 

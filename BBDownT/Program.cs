@@ -669,7 +669,11 @@ partial class Program
                     return await ObservePageAsync(relatedTask, page, () => DownloadPageAsync(page, myOption, vInfo, plan.Pages, plan.IsMultiPage, encodingPriority, dfnPriority, firstEncoding,
                         downloadDanmaku, downloadDanmakuFormats, plan.SavePathFormat, fetchedAid, apiType, relatedTask, subtitleSession));
                 },
-                vInfo.PagesInfo, archiveVariant: GetArchiveVariant(myOption));
+                vInfo.PagesInfo, archiveVariant: GetArchiveVariant(myOption), skipped: page =>
+                {
+                    relatedTask?.PageStarted?.Invoke(page);
+                    relatedTask?.PageFinished?.Invoke(page, DownloadPageOutcome.AlreadyExists, null);
+                });
         }
         finally
         {

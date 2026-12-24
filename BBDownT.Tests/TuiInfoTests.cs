@@ -88,4 +88,11 @@ public class TuiInfoTests
         var data = Sample("") with { Subtitles = null };
         Assert.Contains(TuiApp.InfoLines(data, false, false, 100), line => line.Contains(UiText.T("读取失败", "Couldn't load")));
     }
+
+    [Fact]
+    public void OnlyVideoInputsStartWork()
+    {
+        Assert.All(["https://b23.tv/abc", "BV1bK411W797", "av100", "cheese/ep1", "ep1", "ss1", "md1"], input => Assert.True(TuiApp.IsVideoInput(input)));
+        Assert.All(["serve", "login", "logintv", "loginintl", "nodes", "--help"], input => Assert.False(TuiApp.IsVideoInput(input)));
+    }
 }

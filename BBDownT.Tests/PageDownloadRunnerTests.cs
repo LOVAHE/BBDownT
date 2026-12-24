@@ -18,8 +18,10 @@ public class PageDownloadRunnerTests
             downloaded.Add(page.cid);
             return Task.FromResult(DownloadPageOutcome.Completed);
         }, pages);
-        await runner.RunAsync(pages, true, 0, _ => throw new Exception("Every CID should be archived"), pages);
+        var skipped = new List<Page>();
+        await runner.RunAsync(pages, true, 0, _ => throw new Exception("Every CID should be archived"), pages, skipped: skipped.Add);
 
+        Assert.Equal(pages, skipped);
         Assert.Equal(new[] { "1", "2", "3" }, downloaded);
         Assert.Equal(new[] { "10:1", "10:2", "10:3" }, archive.Order());
     }
