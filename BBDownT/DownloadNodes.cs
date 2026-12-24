@@ -24,11 +24,14 @@ internal static partial class DownloadNodes
         new("cosb", "upos-sz-mirrorcosb.bilivideo.com", "腾讯云", "Tencent Cloud"),
         new("coso1", DefaultHost, "腾讯云", "Tencent Cloud"),
         new("tf_tx", "upos-tf-all-tx.bilivideo.com", "腾讯云", "Tencent Cloud"),
+        new("hw", "upos-sz-mirrorhw.bilivideo.com", "华为云", "Huawei Cloud"),
         new("hwb", "upos-sz-mirrorhwb.bilivideo.com", "华为云", "Huawei Cloud"),
+        new("hwo1", "upos-sz-mirrorhwo1.bilivideo.com", "华为云", "Huawei Cloud"),
         new("08c", "upos-sz-mirror08c.bilivideo.com", "华为云", "Huawei Cloud"),
         new("08h", "upos-sz-mirror08h.bilivideo.com", "华为云", "Huawei Cloud"),
         new("08ct", "upos-sz-mirror08ct.bilivideo.com", "华为云", "Huawei Cloud"),
         new("tf_hw", "upos-tf-all-hw.bilivideo.com", "华为云", "Huawei Cloud"),
+        new("aliov", "upos-sz-mirroraliov.bilivideo.com", "阿里云海外", "Alibaba Cloud, overseas"),
         new("cosov", "upos-sz-mirrorcosov.bilivideo.com", "腾讯云海外", "Tencent Cloud, overseas"),
         new("akamai", "upos-hz-mirrorakam.akamaized.net", "Akamai 海外", "Akamai, overseas")
     ];
