@@ -577,4 +577,7 @@ BBDownT --migrate
 * https://github.com/FFmpeg/FFmpeg
 * https://github.com/gpac/gpac
 * https://github.com/aria2/aria2
-* https://github.com/heipa24
+
+贡献者：
+
+* [heipa24](https://github.com/heipa24)：番剧 DRM 报错（[#23](https://github.com/LOVAHE/BBDownT/pull/23)）、章节标题为空（[#26](https://github.com/LOVAHE/BBDownT/pull/26)）、网络中断后重试（[#28](https://github.com/LOVAHE/BBDownT/pull/28)）

@@ -577,4 +577,7 @@ With `--save-archives-to-file`, new records use `aid:cid`, so each part is archi
 * https://github.com/FFmpeg/FFmpeg
 * https://github.com/gpac/gpac
 * https://github.com/aria2/aria2
-* https://github.com/heipa24
+
+Contributors:
+
+* [heipa24](https://github.com/heipa24): bangumi DRM errors ([#23](https://github.com/LOVAHE/BBDownT/pull/23)), empty chapter titles ([#26](https://github.com/LOVAHE/BBDownT/pull/26)), retrying after network drops ([#28](https://github.com/LOVAHE/BBDownT/pull/28))
