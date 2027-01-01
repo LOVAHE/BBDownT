@@ -564,6 +564,10 @@ Files that already exist at the destination are skipped, never overwritten. Afte
 
 With `--save-archives-to-file`, new records use `aid:cid`, so each part is archived on its own. Old aid records are kept: one is reused only when the original video's part list confirms that aid has a single part. For multi-part videos, or when the part count is unknown, each part is checked individually, and an old record is never taken to mean all parts are done. Selecting a single part doesn't change how the original video's part count is judged.
 
+# Contributors
+
+* [heipa24](https://github.com/heipa24): bangumi DRM errors ([#23](https://github.com/LOVAHE/BBDownT/pull/23)), empty chapter titles ([#26](https://github.com/LOVAHE/BBDownT/pull/26)), retrying after network drops ([#28](https://github.com/LOVAHE/BBDownT/pull/28))
+
 # Acknowledgements
 
 * https://github.com/nilaoda/BBDown
@@ -577,7 +581,3 @@ With `--save-archives-to-file`, new records use `aid:cid`, so each part is archi
 * https://github.com/FFmpeg/FFmpeg
 * https://github.com/gpac/gpac
 * https://github.com/aria2/aria2
-
-Contributors:
-
-* [heipa24](https://github.com/heipa24): bangumi DRM errors ([#23](https://github.com/LOVAHE/BBDownT/pull/23)), empty chapter titles ([#26](https://github.com/LOVAHE/BBDownT/pull/26)), retrying after network drops ([#28](https://github.com/LOVAHE/BBDownT/pull/28))

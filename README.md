@@ -564,6 +564,10 @@ BBDownT --migrate
 
 启用 `--save-archives-to-file` 后，新记录使用 `aid:cid`，每个分P独立归档。旧的 aid 记录保留：仅在原始视频页列表确认该 aid 只有一个分P时沿用；多P或页数未知时逐页检查，不把旧记录视为所有分P均已完成。只选一个分P也不会改变原始视频的页数判断。
 
+# 贡献者
+
+* [heipa24](https://github.com/heipa24)：番剧 DRM 报错（[#23](https://github.com/LOVAHE/BBDownT/pull/23)）、章节标题为空（[#26](https://github.com/LOVAHE/BBDownT/pull/26)）、网络中断后重试（[#28](https://github.com/LOVAHE/BBDownT/pull/28)）
+
 # 致谢
 
 * https://github.com/nilaoda/BBDown
@@ -577,7 +581,3 @@ BBDownT --migrate
 * https://github.com/FFmpeg/FFmpeg
 * https://github.com/gpac/gpac
 * https://github.com/aria2/aria2
-
-贡献者：
-
-* [heipa24](https://github.com/heipa24)：番剧 DRM 报错（[#23](https://github.com/LOVAHE/BBDownT/pull/23)）、章节标题为空（[#26](https://github.com/LOVAHE/BBDownT/pull/26)）、网络中断后重试（[#28](https://github.com/LOVAHE/BBDownT/pull/28)）
